@@ -5,48 +5,48 @@
 // --- Effect Parameter Types ---
 
 export interface EQParams {
-  highCut: number;      // Hz, range: 1000-20000, default: 20000 (fully open)
-  lowShelf: number;     // dB, range: -12 to +12, default: 0
-  midFreq: number;      // Hz, range: 200-8000, default: 1000
-  midGain: number;      // dB, range: -12 to +12, default: 0
+  highCut: number; // Hz, range: 1000-20000, default: 20000 (fully open)
+  lowShelf: number; // dB, range: -12 to +12, default: 0
+  midFreq: number; // Hz, range: 200-8000, default: 1000
+  midGain: number; // dB, range: -12 to +12, default: 0
 }
 
 export interface CompressorParams {
-  attack: number;       // ms, range: 1-100, default: 20
-  release: number;      // ms, range: 50-500, default: 250
-  ratio: number;        // ratio, range: 1-20, default: 2
-  threshold: number;    // dB, range: -60 to 0, default: -24
+  attack: number; // ms, range: 1-100, default: 20
+  release: number; // ms, range: 50-500, default: 250
+  ratio: number; // ratio, range: 1-20, default: 2
+  threshold: number; // dB, range: -60 to 0, default: -24
 }
 
 export interface ReverbParams {
-  wet: number;          // 0.0-1.0, default: 0.0
-  decay: number;        // seconds, range: 0.1-10.0, default: 1.5
+  wet: number; // 0.0-1.0, default: 0.0
+  decay: number; // seconds, range: 0.1-10.0, default: 1.5
 }
 
 export interface DistortionParams {
-  amount: number;       // 0.0-1.0, default: 0.0 (none)
-  type: 'overdrive' | 'fuzz' | 'bitcrush';  // default: 'overdrive'
+  amount: number; // 0.0-1.0, default: 0.0 (none)
+  type: "overdrive" | "fuzz" | "bitcrush"; // default: 'overdrive'
 }
 
 export interface SaturationParams {
-  amount: number;       // 0.0-1.0, default: 0.0 (none) — tape emulation character
+  amount: number; // 0.0-1.0, default: 0.0 (none) — tape emulation character
 }
 
 export interface NoiseParams {
-  amount: number;       // 0.0-1.0, default: 0.0 (none) — vinyl/tape hiss
+  amount: number; // 0.0-1.0, default: 0.0 (none) — vinyl/tape hiss
 }
 
 // --- Channel Types ---
 
-export type ChannelName = 'kick' | 'snare' | 'hihat' | 'bass' | 'synth';
+export type ChannelName = "kick" | "snare" | "hihat" | "bass" | "synth";
 
 export interface Channel {
-  volume: number;       // 0-100, default: 80
-  mute: boolean;        // default: false
-  solo: boolean;        // default: false
-  pattern: number[];    // array of 0s and 1s, length 16 (16-step sequencer)
-  swing: number;        // 0.0-1.0, default: 0.0 (no swing)
-  velocity: number;     // 0.0-1.0, default: 0.8
+  volume: number; // 0-100, default: 80
+  mute: boolean; // default: false
+  solo: boolean; // default: false
+  pattern: number[]; // array of 0s and 1s, length 16 (16-step sequencer)
+  swing: number; // 0.0-1.0, default: 0.0 (no swing)
+  velocity: number; // 0.0-1.0, default: 0.8
   eq: EQParams;
   compressor: CompressorParams;
   reverb: ReverbParams;
@@ -58,7 +58,7 @@ export interface Channel {
 // --- Project State ---
 
 export interface ProjectState {
-  bpm: number;          // range: 40-300, default: 120
+  bpm: number; // range: 40-300, default: 120
   channels: Record<ChannelName, Channel>;
 }
 
@@ -85,7 +85,7 @@ export const defaultReverb: ReverbParams = {
 
 export const defaultDistortion: DistortionParams = {
   amount: 0.0,
-  type: 'overdrive',
+  type: "overdrive",
 };
 
 export const defaultSaturation: SaturationParams = {
@@ -114,10 +114,10 @@ export const defaultChannel: Channel = {
 export const defaultProjectState: ProjectState = {
   bpm: 120,
   channels: {
-    kick:  { ...defaultChannel },
+    kick: { ...defaultChannel },
     snare: { ...defaultChannel },
     hihat: { ...defaultChannel },
-    bass:  { ...defaultChannel },
+    bass: { ...defaultChannel },
     synth: { ...defaultChannel },
   },
 };
@@ -127,31 +127,37 @@ export const defaultProjectState: ProjectState = {
 
 export type JarvisAPI = {
   // Global
-  setBpm:          (bpm: number) => void;
-  
+  setBpm: (bpm: number) => void;
+
   // Per-channel controls
-  setVol:          (channel: ChannelName, volume: number) => void;
-  toggleMute:      (channel: ChannelName) => void;
-  solo:            (channel: ChannelName) => void;
-  
+  setVol: (channel: ChannelName, volume: number) => void;
+  toggleMute: (channel: ChannelName) => void;
+  solo: (channel: ChannelName) => void;
+
   // Pattern
-  setPattern:      (channel: ChannelName, steps: number[]) => void;
-  setSwing:        (channel: ChannelName, amount: number) => void;
-  setVelocity:     (channel: ChannelName, velocity: number) => void;
-  
+  setPattern: (channel: ChannelName, steps: number[]) => void;
+  setSwing: (channel: ChannelName, amount: number) => void;
+  setVelocity: (channel: ChannelName, velocity: number) => void;
+
   // Effects
-  setEQ:           (channel: ChannelName, params: Partial<EQParams>) => void;
-  setCompressor:   (channel: ChannelName, params: Partial<CompressorParams>) => void;
-  setReverb:       (channel: ChannelName, params: Partial<ReverbParams>) => void;
-  setDistortion:   (channel: ChannelName, params: Partial<DistortionParams>) => void;
-  setSaturation:   (channel: ChannelName, amount: number) => void;
-  setNoise:        (channel: ChannelName, amount: number) => void;
-  
+  setEQ: (channel: ChannelName, params: Partial<EQParams>) => void;
+  setCompressor: (
+    channel: ChannelName,
+    params: Partial<CompressorParams>
+  ) => void;
+  setReverb: (channel: ChannelName, params: Partial<ReverbParams>) => void;
+  setDistortion: (
+    channel: ChannelName,
+    params: Partial<DistortionParams>
+  ) => void;
+  setSaturation: (channel: ChannelName, amount: number) => void;
+  setNoise: (channel: ChannelName, amount: number) => void;
+
   // Track management
-  addTrack:        (channel: ChannelName) => void;
-  removeTrack:     (channel: ChannelName) => void;
-  
+  addTrack: (channel: ChannelName) => void;
+  removeTrack: (channel: ChannelName) => void;
+
   // Utility
-  clearAll:        () => void;
+  clearAll: () => void;
   getProjectState: () => ProjectState;
 };
