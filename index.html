@@ -1,0 +1,1382 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Jarvis — v0.2</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Mono:wght@400;500&family=Barlow:wght@500;700;900&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --lime: #CCFF00;
+    --black: #060608;
+    --dark: #0d0d10;
+    --card: #111116;
+    --border: #1e1e24;
+    --red: #FF4444;
+    --orange: #FF6B35;
+    --purple: #7B61FF;
+    --green: #06FFA5;
+    --yellow: #FFD23F;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    background: var(--black);
+    color: #e0e0e0;
+    font-family: 'Barlow', sans-serif;
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  /* Topbar */
+  .topbar {
+    height: 52px;
+    background: #0a0a0f;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    padding: 0 20px;
+    gap: 16px;
+    flex-shrink: 0;
+  }
+  .logo { font-family: 'Bebas Neue'; font-size: 22px; letter-spacing: 4px; color: var(--lime); }
+  .version { font-family: 'DM Mono'; font-size: 10px; color: #333; letter-spacing: 2px; }
+  .spacer { flex: 1; }
+  .bpm-display { font-family: 'DM Mono'; font-size: 20px; color: #eee; letter-spacing: 3px; }
+  .bpm-label { font-family: 'DM Mono'; font-size: 9px; color: #444; letter-spacing: 2px; margin-left: 4px; }
+  .transport-btn {
+    width: 34px; height: 34px; border-radius: 6px;
+    border: 1px solid var(--border); background: var(--card);
+    color: #aaa; font-size: 13px; cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    transition: all 0.15s;
+  }
+  .transport-btn:hover { border-color: #444; color: #eee; }
+  .transport-btn.active { background: var(--lime); color: var(--black); border-color: var(--lime); }
+  .status-dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: #222; transition: all 0.2s;
+  }
+  .status-dot.recording { background: var(--red); box-shadow: 0 0 8px var(--red); animation: blink 1s infinite; }
+  .status-dot.active { background: var(--lime); box-shadow: 0 0 8px var(--lime); }
+  @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.3} }
+
+  /* Tab bar for bottom panels */
+  .tab-bar {
+    display: flex;
+    gap: 2px;
+    padding: 0 20px;
+    background: #0a0a0f;
+    border-bottom: 1px solid var(--border);
+  }
+  .tab-btn {
+    padding: 8px 16px;
+    background: none; border: none;
+    font-family: 'DM Mono'; font-size: 10px;
+    letter-spacing: 2px; color: #444;
+    cursor: pointer; text-transform: uppercase;
+    border-bottom: 2px solid transparent;
+    transition: all 0.15s;
+  }
+  .tab-btn.active { color: var(--lime); border-bottom-color: var(--lime); }
+
+  /* Main layout */
+  .main { flex: 1; display: flex; overflow: hidden; }
+
+  /* Left panel */
+  .left-panel {
+    width: 220px; flex-shrink: 0;
+    background: #0a0a0f;
+    border-right: 1px solid var(--border);
+    display: flex; flex-direction: column;
+    overflow-y: auto;
+  }
+  .panel-section { padding: 14px 16px; border-bottom: 1px solid var(--border); }
+  .panel-label {
+    font-family: 'DM Mono'; font-size: 9px;
+    color: #444; letter-spacing: 3px;
+    text-transform: uppercase; margin-bottom: 10px;
+  }
+
+  /* ── FOCUSED RECORD MODE ── */
+  .focus-label {
+    font-family: 'DM Mono'; font-size: 9px;
+    color: #555; letter-spacing: 2px; margin-bottom: 8px;
+  }
+  .focus-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 5px;
+    margin-bottom: 10px;
+  }
+  .focus-btn {
+    padding: 9px 4px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--card);
+    color: #666;
+    font-family: 'DM Mono';
+    font-size: 10px;
+    letter-spacing: 1px;
+    cursor: pointer;
+    text-align: center;
+    transition: all 0.15s;
+  }
+  .focus-btn:hover { border-color: #333; color: #aaa; }
+  .focus-btn.selected-kick  { border-color: var(--orange); color: var(--orange); background: rgba(255,107,53,0.1); }
+  .focus-btn.selected-snare { border-color: var(--yellow); color: var(--yellow); background: rgba(255,210,63,0.1); }
+  .focus-btn.selected-hihat { border-color: var(--green);  color: var(--green);  background: rgba(6,255,165,0.1); }
+  .focus-btn.selected-clap  { border-color: var(--purple); color: var(--purple); background: rgba(123,97,255,0.1); }
+  .focus-btn.selected-all   { border-color: var(--lime);   color: var(--lime);   background: rgba(204,255,0,0.08); }
+
+  .record-btn {
+    width: 100%; padding: 14px;
+    border-radius: 8px; border: 2px solid var(--red);
+    background: transparent; color: var(--red);
+    font-family: 'Bebas Neue'; font-size: 20px;
+    letter-spacing: 4px; cursor: pointer;
+    transition: all 0.2s;
+    display: flex; align-items: center; justify-content: center; gap: 10px;
+  }
+  .record-btn:hover { background: rgba(255,68,68,0.1); }
+  .record-btn.recording {
+    background: var(--red); color: white;
+    animation: pulse-btn 1s infinite;
+  }
+  @keyframes pulse-btn { 0%,100%{box-shadow:0 0 0 0 rgba(255,68,68,0.4)} 50%{box-shadow:0 0 0 10px rgba(255,68,68,0)} }
+
+  /* Pads */
+  .pads-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .pad {
+    padding: 10px 8px; border-radius: 6px;
+    border: 1px solid var(--border); background: var(--card);
+    text-align: center; cursor: pointer; transition: all 0.1s;
+    user-select: none;
+  }
+  .pad-icon { font-size: 16px; margin-bottom: 3px; }
+  .pad-name { font-family: 'DM Mono'; font-size: 9px; color: #555; letter-spacing: 1px; }
+  .pad.kick.hit  { background: rgba(255,107,53,0.3); border-color: var(--orange); }
+  .pad.snare.hit { background: rgba(255,210,63,0.3); border-color: var(--yellow); }
+  .pad.hihat.hit { background: rgba(6,255,165,0.3);  border-color: var(--green); }
+  .pad.clap.hit  { background: rgba(123,97,255,0.3); border-color: var(--purple); }
+
+  /* Sliders */
+  .vol-row { display: flex; align-items: center; gap: 8px; margin-bottom: 7px; }
+  .vol-label { font-family: 'DM Mono'; font-size: 9px; color: #555; width: 40px; letter-spacing: 1px; }
+  .vol-val   { font-family: 'DM Mono'; font-size: 9px; color: #444; width: 28px; text-align: right; }
+  .vol-slider {
+    flex: 1; -webkit-appearance: none; height: 3px;
+    border-radius: 2px; background: #1a1a2e; outline: none; cursor: pointer;
+  }
+  .vol-slider::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 12px; height: 12px;
+    border-radius: 50%; background: var(--lime); cursor: pointer;
+  }
+
+  /* Center */
+  .center-area { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+
+  /* Visualizer */
+  .visualizer {
+    height: 80px; background: #0a0a0f;
+    border-bottom: 1px solid var(--border);
+    position: relative; overflow: hidden; flex-shrink: 0;
+  }
+  #waveCanvas { width: 100%; height: 100%; }
+  .vis-label {
+    position: absolute; top: 6px; left: 12px;
+    font-family: 'DM Mono'; font-size: 9px; color: #333; letter-spacing: 2px;
+  }
+  .focus-indicator {
+    position: absolute; top: 6px; right: 12px;
+    font-family: 'DM Mono'; font-size: 10px;
+    padding: 3px 10px; border-radius: 12px;
+    transition: all 0.2s;
+  }
+  .detection-bar {
+    position: absolute; bottom: 6px; right: 12px;
+    display: flex; gap: 5px; align-items: center;
+  }
+  .det-pill {
+    font-family: 'DM Mono'; font-size: 9px;
+    padding: 2px 7px; border-radius: 10px;
+    border: 1px solid #1a1a2e; color: #333;
+    letter-spacing: 1px; transition: all 0.1s;
+  }
+  .det-pill.active { color: var(--lime); border-color: var(--lime); background: rgba(204,255,0,0.1); }
+
+  /* Timeline */
+  .timeline-wrapper { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+  .bar-ruler {
+    height: 26px; background: #0a0a0f;
+    border-bottom: 1px solid var(--border);
+    display: flex; padding-left: 140px; flex-shrink: 0;
+  }
+  .bar-marker {
+    flex: 1; border-left: 1px solid #111;
+    font-family: 'DM Mono'; font-size: 9px;
+    color: #333; padding: 6px 0 0 4px;
+  }
+  .tracks-container { flex: 1; overflow-y: auto; overflow-x: hidden; }
+  .track-row { height: 50px; display: flex; border-bottom: 1px solid #0d0d10; position: relative; }
+  .track-info {
+    width: 140px; flex-shrink: 0;
+    display: flex; align-items: center; gap: 8px;
+    padding: 0 10px; border-right: 1px solid var(--border);
+    background: #0a0a0f;
+  }
+  .track-color-bar { width: 3px; height: 30px; border-radius: 2px; flex-shrink: 0; }
+  .track-name { font-size: 12px; font-weight: 700; color: #ccc; }
+  .track-type { font-family: 'DM Mono'; font-size: 8px; color: #444; letter-spacing: 1px; margin-top: 2px; }
+  .track-mute {
+    margin-left: auto; width: 20px; height: 20px;
+    border-radius: 4px; border: 1px solid #222;
+    background: none; color: #444; font-size: 8px;
+    cursor: pointer; font-family: 'DM Mono'; transition: all 0.15s;
+  }
+  .track-mute.muted { border-color: var(--red); color: var(--red); background: rgba(255,68,68,0.1); }
+  .track-clips { flex: 1; position: relative; overflow: hidden; }
+  .hit-marker {
+    position: absolute; top: 8px; bottom: 8px;
+    width: 5px; border-radius: 3px; opacity: 0.9;
+  }
+
+  /* Bottom panel tabs */
+  .bottom-panel {
+    height: 180px; flex-shrink: 0;
+    border-top: 1px solid var(--border);
+    display: flex; flex-direction: column;
+  }
+  .panel-content { flex: 1; overflow: hidden; display: none; }
+  .panel-content.active { display: flex; }
+
+  /* Code panel */
+  .code-area {
+    flex: 1; display: flex; gap: 0; overflow: hidden;
+  }
+  .code-editor-wrap {
+    flex: 1; display: flex; flex-direction: column;
+    border-right: 1px solid var(--border);
+  }
+  .code-editor {
+    flex: 1; background: #07070b;
+    border: none; outline: none; resize: none;
+    font-family: 'DM Mono'; font-size: 12px;
+    color: #a8ff78; line-height: 1.6; padding: 14px;
+    overflow-y: auto;
+  }
+  .code-toolbar {
+    height: 36px; background: #0a0a0f;
+    border-top: 1px solid var(--border);
+    display: flex; align-items: center; gap: 8px; padding: 0 12px;
+  }
+  .code-btn {
+    padding: 4px 12px; border-radius: 4px;
+    border: 1px solid var(--border); background: none;
+    font-family: 'DM Mono'; font-size: 10px;
+    letter-spacing: 1px; color: #666; cursor: pointer;
+    transition: all 0.15s;
+  }
+  .code-btn:hover { border-color: var(--lime); color: var(--lime); }
+  .code-btn.run { border-color: var(--lime); color: var(--lime); }
+  .code-btn.run:hover { background: var(--lime); color: var(--black); }
+  .code-output {
+    width: 240px; background: #07070b;
+    font-family: 'DM Mono'; font-size: 11px;
+    color: #555; padding: 14px; overflow-y: auto;
+    line-height: 1.7; border-left: 1px solid var(--border);
+  }
+  .code-out-line { margin-bottom: 4px; }
+  .code-out-line.ok { color: var(--green); }
+  .code-out-line.err { color: var(--red); }
+  .code-out-line.info { color: var(--lime); }
+
+  /* Voice log panel */
+  .voice-area { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+  .voice-log { flex: 1; overflow-y: auto; padding: 10px 16px; display: flex; flex-direction: column; gap: 8px; }
+  .log-entry { animation: slide-in 0.2s ease; }
+  @keyframes slide-in { from{opacity:0;transform:translateX(8px)} to{opacity:1;transform:none} }
+  .log-who { font-family: 'DM Mono'; font-size: 9px; letter-spacing: 2px; margin-bottom: 2px; }
+  .log-text { font-size: 12px; line-height: 1.5; color: #aaa; }
+  .log-action { font-family: 'DM Mono'; font-size: 10px; color: var(--lime); margin-top: 3px; }
+  .voice-input-row {
+    height: 40px; flex-shrink: 0;
+    border-top: 1px solid var(--border);
+    display: flex; align-items: center; gap: 8px;
+    padding: 0 12px;
+  }
+  .voice-orb {
+    width: 28px; height: 28px; border-radius: 50%;
+    border: 2px solid #222; display: flex;
+    align-items: center; justify-content: center;
+    font-size: 12px; transition: all 0.3s; cursor: pointer;
+  }
+  .voice-orb.listening { border-color: var(--lime); box-shadow: 0 0 10px rgba(204,255,0,0.3); }
+  .voice-text-input {
+    flex: 1; background: transparent; border: none;
+    font-family: 'DM Mono'; font-size: 11px;
+    color: #ddd; outline: none;
+  }
+  .voice-text-input::placeholder { color: #333; }
+  .send-btn {
+    background: var(--lime); border: none; border-radius: 4px;
+    width: 28px; height: 28px; color: var(--black);
+    font-size: 13px; cursor: pointer; font-weight: 700;
+    transition: background 0.15s;
+  }
+  .send-btn:hover { background: white; }
+
+  /* Toast */
+  .toast {
+    position: fixed; bottom: 20px; left: 50%;
+    transform: translateX(-50%) translateY(60px);
+    background: var(--lime); color: var(--black);
+    font-family: 'DM Mono'; font-size: 12px;
+    letter-spacing: 2px; padding: 10px 22px;
+    border-radius: 4px; transition: transform 0.3s ease;
+    z-index: 999; white-space: nowrap;
+  }
+  .toast.show { transform: translateX(-50%) translateY(0); }
+
+  ::-webkit-scrollbar { width: 3px; height: 3px; }
+  ::-webkit-scrollbar-thumb { background: #1a1a2e; border-radius: 2px; }
+</style>
+</head>
+<body>
+
+<!-- Topbar -->
+<div class="topbar">
+  <div class="logo">JARVIS</div>
+  <div class="version">V0.2</div>
+  <div class="spacer"></div>
+  <div class="status-dot" id="statusDot"></div>
+  <span class="bpm-display" id="bpmDisplay">120</span>
+  <span class="bpm-label">BPM</span>
+  <button class="transport-btn" id="playBtn" onclick="togglePlay()">▶</button>
+  <button class="transport-btn" onclick="clearSession()" title="Clear">⏹</button>
+</div>
+
+<!-- Main area -->
+<div class="main">
+
+  <!-- Left panel -->
+  <div class="left-panel">
+
+    <!-- Focused recording mode -->
+    <div class="panel-section">
+      <div class="panel-label">Recording Mode</div>
+      <div class="focus-label">What are you beatboxing?</div>
+      <div class="focus-grid">
+        <div class="focus-btn selected-all" id="focus-all"   onclick="setFocus('all')">ALL</div>
+        <div class="focus-btn" id="focus-kick"  onclick="setFocus('kick')">KICK</div>
+        <div class="focus-btn" id="focus-snare" onclick="setFocus('snare')">SNARE</div>
+        <div class="focus-btn" id="focus-hihat" onclick="setFocus('hihat')">HI-HAT</div>
+        <div class="focus-btn" id="focus-clap"  onclick="setFocus('clap')">CLAP</div>
+      </div>
+      <button class="record-btn" id="recordBtn" onclick="toggleRecord()">
+        <span>●</span>
+        <span id="recordLabel">BEATBOX</span>
+      </button>
+    </div>
+
+    <!-- Drum pads -->
+    <div class="panel-section">
+      <div class="panel-label">Test Pads  <span style="color:#333;font-size:8px;letter-spacing:1px;">(Q W E A)</span></div>
+      <div class="pads-grid">
+        <div class="pad kick"  id="padKick"  onclick="manualHit('kick')">
+          <div class="pad-icon">🟠</div><div class="pad-name">KICK</div>
+        </div>
+        <div class="pad snare" id="padSnare" onclick="manualHit('snare')">
+          <div class="pad-icon">🟡</div><div class="pad-name">SNARE</div>
+        </div>
+        <div class="pad hihat" id="padHihat" onclick="manualHit('hihat')">
+          <div class="pad-icon">🟢</div><div class="pad-name">HI-HAT</div>
+        </div>
+        <div class="pad clap"  id="padClap"  onclick="manualHit('clap')">
+          <div class="pad-icon">🟣</div><div class="pad-name">CLAP</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Volume -->
+    <div class="panel-section">
+      <div class="panel-label">Volume</div>
+      <div class="vol-row">
+        <span class="vol-label">KICK</span>
+        <input type="range" class="vol-slider" min="-40" max="0" value="-6" oninput="setVol('kick',this.value)">
+        <span class="vol-val" id="volKick">-6</span>
+      </div>
+      <div class="vol-row">
+        <span class="vol-label">SNARE</span>
+        <input type="range" class="vol-slider" min="-40" max="0" value="-8" oninput="setVol('snare',this.value)">
+        <span class="vol-val" id="volSnare">-8</span>
+      </div>
+      <div class="vol-row">
+        <span class="vol-label">HIHAT</span>
+        <input type="range" class="vol-slider" min="-40" max="0" value="-12" oninput="setVol('hihat',this.value)">
+        <span class="vol-val" id="volHihat">-12</span>
+      </div>
+      <div class="vol-row">
+        <span class="vol-label">CLAP</span>
+        <input type="range" class="vol-slider" min="-40" max="0" value="-10" oninput="setVol('clap',this.value)">
+        <span class="vol-val" id="volClap">-10</span>
+      </div>
+    </div>
+
+    <!-- Sensitivity -->
+    <div class="panel-section">
+      <div class="panel-label">Sensitivity</div>
+      <div class="vol-row">
+        <span class="vol-label">SENS</span>
+        <input type="range" class="vol-slider" min="1" max="10" value="5" oninput="setSens(this.value)">
+        <span class="vol-val" id="sensVal">5</span>
+      </div>
+      <div class="vol-row">
+        <span class="vol-label">BPM</span>
+        <input type="range" class="vol-slider" min="60" max="200" value="120" oninput="setBpm(this.value)">
+        <span class="vol-val" id="bpmVal">120</span>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- Center -->
+  <div class="center-area">
+
+    <!-- Waveform -->
+    <div class="visualizer">
+      <canvas id="waveCanvas"></canvas>
+      <div class="vis-label">MIC INPUT</div>
+      <div class="focus-indicator" id="focusIndicator"
+           style="background:rgba(204,255,0,0.08); border:1px solid rgba(204,255,0,0.3); color:var(--lime);">
+        ALL INSTRUMENTS
+      </div>
+      <div class="detection-bar">
+        <div class="det-pill" id="detKick">KICK</div>
+        <div class="det-pill" id="detSnare">SNARE</div>
+        <div class="det-pill" id="detHihat">HIHAT</div>
+        <div class="det-pill" id="detClap">CLAP</div>
+      </div>
+    </div>
+
+    <!-- Playhead progress bar -->
+    <div id="playheadBar" style="
+      height:3px; background:#111; position:relative; flex-shrink:0;
+      border-bottom:1px solid var(--border); cursor:pointer;
+    " onclick="scrubPlayhead(event)">
+      <div id="playheadFill" style="
+        height:100%; width:0%; background:var(--lime);
+        transition:none; box-shadow:0 0 6px var(--lime);
+      "></div>
+      <div id="playheadThumb" style="
+        position:absolute; top:-4px; left:0%;
+        width:10px; height:10px; border-radius:50%;
+        background:var(--lime); transform:translateX(-50%);
+        box-shadow:0 0 6px var(--lime); display:none;
+      "></div>
+      <div id="playheadTime" style="
+        position:absolute; top:4px; right:8px;
+        font-family:'DM Mono'; font-size:9px; color:#444;
+        letter-spacing:1px; pointer-events:none;
+      ">0:00</div>
+    </div>
+
+    <!-- Timeline -->
+    <div class="timeline-wrapper">
+      <div class="bar-ruler" id="barRuler"></div>
+      <div class="tracks-container" id="tracksContainer"></div>
+    </div>
+
+    <!-- Bottom tabbed panel -->
+    <div class="bottom-panel">
+      <div class="tab-bar">
+        <button class="tab-btn active" onclick="switchTab('voice', this)">◉ Voice Log</button>
+        <button class="tab-btn" onclick="switchTab('code', this)">⌥ Code Output</button>
+      </div>
+
+      <!-- Voice log -->
+      <div class="panel-content active" id="tab-voice">
+        <div class="voice-area">
+          <div class="voice-log" id="voiceLog"></div>
+          <div class="voice-input-row">
+            <div class="voice-orb" id="voiceOrb" onclick="toggleVoice()">🎤</div>
+            <input class="voice-text-input" id="voiceInput"
+                   placeholder="Type a command or click 🎤 for voice..."
+                   onkeydown="if(event.key==='Enter') sendCmd()">
+            <button class="send-btn" onclick="sendCmd()">↑</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Code panel -->
+      <div class="panel-content" id="tab-code">
+        <div class="code-area">
+          <div class="code-editor-wrap">
+            <textarea class="code-editor" id="codeEditor" spellcheck="false">// Jarvis code output — every action is written here as code
+// You can edit and re-run any block
+
+// Example: trigger a kick pattern
+// pattern('kick', [1,0,0,0, 1,0,0,0, 1,0,0,0, 1,0,1,0], 120)
+
+// Example: adjust volume
+// vol('kick', -6)
+
+// Example: mute a track
+// mute('snare', true)
+</textarea>
+            <div class="code-toolbar">
+              <button class="code-btn run" onclick="runCode()">▶ RUN</button>
+              <button class="code-btn" onclick="clearCode()">CLEAR</button>
+              <button class="code-btn" onclick="copyCode()">COPY</button>
+              <span style="font-family:'DM Mono';font-size:9px;color:#333;margin-left:8px;letter-spacing:1px;">
+                Every voice command writes its equivalent code here
+              </span>
+            </div>
+          </div>
+          <div class="code-output" id="codeOutput">
+            <div class="code-out-line info">// Output</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<!-- Toast -->
+<div class="toast" id="toast"></div>
+
+<script>
+// ─────────────────────────────────────────────
+// STATE
+// ─────────────────────────────────────────────
+let audioCtx = null, analyser = null, micStream = null;
+let animFrameId = null, detectIntervalId = null;
+let isRecording = false, isPlaying = false;
+let sensitivity = 5;
+let bpm = 120;
+let focusMode = 'all'; // 'all' | 'kick' | 'snare' | 'hihat' | 'clap'
+let recordStart = null;
+let voiceEnabled = false;
+let speechRec = null;
+let synthsReady = false;
+
+const hitLog   = { kick:[], snare:[], hihat:[], clap:[] };
+const lastHit  = { kick:0, snare:0, hihat:0, clap:0 };
+const COOLDOWN = { kick:130, snare:110, hihat:65, clap:110 };
+const muted    = { kick:false, snare:false, hihat:false, clap:false };
+
+const COLORS = { kick:'#FF6B35', snare:'#FFD23F', hihat:'#06FFA5', clap:'#7B61FF' };
+const TRACKS  = ['kick','snare','hihat','clap'];
+const TIMELINE_S = 16;
+
+// ─────────────────────────────────────────────
+// FREQUENCY BANDS — used only in ALL mode
+// In focused mode we use onset detection only
+// ─────────────────────────────────────────────
+const BANDS = {
+  kick:  { low: 50,   high: 160  },
+  snare: { low: 180,  high: 800  },
+  hihat: { low: 7000, high: 18000 },
+  clap:  { low: 900,  high: 4000 },
+};
+
+// Which instruments to actively detect given focusMode
+function getActiveInstruments() {
+  return focusMode === 'all' ? TRACKS : [focusMode];
+}
+
+// ─────────────────────────────────────────────
+// SYNTHS
+// ─────────────────────────────────────────────
+let kickSynth, snareSynth, hihatSynth, clapSynth;
+
+async function initSynths() {
+  if (synthsReady) return;
+  await Tone.start();
+
+  kickSynth = new Tone.MembraneSynth({
+    pitchDecay: 0.07, octaves: 6,
+    envelope: { attack:0.001, decay:0.28, sustain:0, release:0.1 }
+  }).toDestination();
+  kickSynth.volume.value = -6;
+
+  snareSynth = new Tone.NoiseSynth({
+    noise: { type:'white' },
+    envelope: { attack:0.001, decay:0.13, sustain:0, release:0.05 }
+  }).toDestination();
+  snareSynth.volume.value = -8;
+
+  hihatSynth = new Tone.MetalSynth({
+    frequency:400, harmonicity:5.1, modulationIndex:32,
+    resonance:4000, octaves:1.5,
+    envelope: { attack:0.001, decay:0.035, release:0.01 }
+  }).toDestination();
+  hihatSynth.volume.value = -12;
+
+  clapSynth = new Tone.NoiseSynth({
+    noise: { type:'pink' },
+    envelope: { attack:0.001, decay:0.09, sustain:0, release:0.04 }
+  }).toDestination();
+  clapSynth.volume.value = -10;
+
+  synthsReady = true;
+}
+
+function triggerDrum(type, fromDetection = false) {
+  if (!synthsReady || muted[type]) return;
+
+  // In focused mode, only allow the focused instrument to trigger
+  if (fromDetection && focusMode !== 'all' && focusMode !== type) return;
+
+  switch(type) {
+    case 'kick':  kickSynth.triggerAttackRelease('C1', '8n'); break;
+    case 'snare': snareSynth.triggerAttackRelease('16n'); break;
+    case 'hihat': hihatSynth.triggerAttackRelease('32n'); break;
+    case 'clap':  clapSynth.triggerAttackRelease('16n'); break;
+  }
+
+  // Flash pad
+  const pad = document.getElementById('pad' + type[0].toUpperCase() + type.slice(1));
+  if (pad) { pad.classList.add('hit'); setTimeout(() => pad.classList.remove('hit'), 80); }
+
+  // Flash detection pill (only for active instruments)
+  if (!fromDetection || focusMode === 'all' || focusMode === type) {
+    const pill = document.getElementById('det' + type[0].toUpperCase() + type.slice(1));
+    if (pill) { pill.classList.add('active'); setTimeout(() => pill.classList.remove('active'), 150); }
+  }
+
+  // Log to timeline
+  if (isRecording && recordStart) {
+    const t = (Date.now() - recordStart) / 1000;
+    hitLog[type].push(t);
+    renderHitMarker(type, t);
+  }
+}
+
+// ─────────────────────────────────────────────
+// MIC
+// ─────────────────────────────────────────────
+async function startMic() {
+  // Always create a fresh context — avoids the "detection stops" bug
+  if (audioCtx) {
+    try { audioCtx.close(); } catch(e) {}
+    audioCtx = null; analyser = null;
+  }
+
+  try {
+    micStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+    audioCtx  = new (window.AudioContext || window.webkitAudioContext)();
+    const source = audioCtx.createMediaStreamSource(micStream);
+
+    analyser = audioCtx.createAnalyser();
+    analyser.fftSize = 2048;
+    analyser.smoothingTimeConstant = 0.4; // less smoothing = faster response
+    source.connect(analyser);
+
+    startWaveform();
+    startDetection();
+    return true;
+  } catch(err) {
+    codeLog('err', `// Mic error: ${err.message}`);
+    addLog('JARVIS', 'Mic access denied. Use the drum pads to test sounds.', null);
+    return false;
+  }
+}
+
+function stopMic() {
+  // Kill waveform loop
+  if (animFrameId) { cancelAnimationFrame(animFrameId); animFrameId = null; }
+  // Kill detection loop — must clear this or old loops stack up on re-record
+  if (detectIntervalId) { clearInterval(detectIntervalId); detectIntervalId = null; }
+  // Stop mic hardware
+  if (micStream) { micStream.getTracks().forEach(t => t.stop()); micStream = null; }
+  // Destroy audio context fully so nothing lingers
+  if (audioCtx) { try { audioCtx.close(); } catch(e){} audioCtx = null; }
+  analyser = null;
+}
+
+// ─────────────────────────────────────────────
+// WAVEFORM
+// ─────────────────────────────────────────────
+function startWaveform() {
+  const canvas = document.getElementById('waveCanvas');
+  const ctx = canvas.getContext('2d');
+
+  function draw() {
+    animFrameId = requestAnimationFrame(draw);
+    canvas.width  = canvas.offsetWidth;
+    canvas.height = canvas.offsetHeight;
+    if (!analyser) return;
+
+    const buf = new Uint8Array(analyser.frequencyBinCount);
+    analyser.getByteTimeDomainData(buf);
+
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.strokeStyle = isRecording ? '#FF444488' : '#CCFF0044';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+
+    const sw = canvas.width / buf.length;
+    for (let i = 0; i < buf.length; i++) {
+      const y = (buf[i] / 128.0) * canvas.height / 2;
+      i === 0 ? ctx.moveTo(0, y) : ctx.lineTo(i * sw, y);
+    }
+    ctx.stroke();
+  }
+  draw();
+}
+
+// ─────────────────────────────────────────────
+// BEAT DETECTION — onset-based, per focus mode
+// ─────────────────────────────────────────────
+const prevEnergy = { kick:0, snare:0, hihat:0, clap:0 };
+
+function startDetection() {
+  if (detectIntervalId) { clearInterval(detectIntervalId); detectIntervalId = null; }
+  if (!analyser) return;
+
+  const localAnalyser = analyser;
+  const localCtx = audioCtx;
+  const bufLen = localAnalyser.frequencyBinCount;
+  const sampleRate = localCtx.sampleRate;
+  const freqBuf = new Float32Array(bufLen);
+
+  // Reset state
+  Object.keys(prevEnergy).forEach(k => prevEnergy[k] = 0);
+  let prevOverallEnergy = 0;
+  // Short silence required before next onset fires (avoids held-sound re-triggers)
+  let inOnset = false;
+  let onsetSilenceCounter = 0;
+
+  function getOverallEnergy() {
+    // RMS of full spectrum — used for onset detection in focused mode
+    let sum = 0;
+    for (let i = 0; i < bufLen; i++) {
+      const lin = Math.pow(10, freqBuf[i] / 20);
+      sum += lin * lin;
+    }
+    return Math.sqrt(sum / bufLen);
+  }
+
+  function getBandEnergy(lowHz, highHz) {
+    const lo = Math.floor(lowHz / (sampleRate / 2) * bufLen);
+    const hi = Math.ceil(highHz / (sampleRate / 2) * bufLen);
+    let sum = 0, count = 0;
+    for (let i = lo; i <= hi && i < bufLen; i++) {
+      const lin = Math.pow(10, freqBuf[i] / 20);
+      sum += lin * lin;
+      count++;
+    }
+    return count > 0 ? Math.sqrt(sum / count) : 0;
+  }
+
+  detectIntervalId = setInterval(() => {
+    if (!localAnalyser || localAnalyser !== analyser) {
+      clearInterval(detectIntervalId); detectIntervalId = null; return;
+    }
+    if (!isRecording) return;
+
+    localAnalyser.getFloatFrequencyData(freqBuf);
+    const now = Date.now();
+    const sf = sensitivity / 5.0;
+
+    if (focusMode === 'all') {
+      // ── ALL MODE: frequency band classification ──
+      const BASE_THRESH = { kick:0.018, snare:0.012, hihat:0.004, clap:0.010 };
+      for (const type of TRACKS) {
+        const energy = getBandEnergy(BANDS[type].low, BANDS[type].high);
+        const threshold = BASE_THRESH[type] / sf;
+        const delta = energy - prevEnergy[type];
+        const cooldownOk = (now - lastHit[type]) > COOLDOWN[type];
+        if (delta > threshold * 0.5 && energy > threshold && cooldownOk) {
+          lastHit[type] = now;
+          triggerDrum(type, true);
+        }
+        prevEnergy[type] = energy * 0.6 + prevEnergy[type] * 0.4;
+      }
+    } else {
+      // ── FOCUSED MODE: onset detection only ──
+      // Any sound = hit for the selected instrument
+      // This works regardless of your voice frequency
+      const overall = getOverallEnergy();
+      const ONSET_THRESH = 0.025 / sf;   // absolute floor
+      const DELTA_THRESH = 0.015 / sf;   // minimum spike size
+      const delta = overall - prevOverallEnergy;
+      const cooldownOk = (now - lastHit[focusMode]) > COOLDOWN[focusMode];
+
+      if (!inOnset && delta > DELTA_THRESH && overall > ONSET_THRESH && cooldownOk) {
+        // New onset detected — fire the focused instrument
+        inOnset = true;
+        onsetSilenceCounter = 0;
+        lastHit[focusMode] = now;
+        triggerDrum(focusMode, true);
+      }
+
+      // Once energy drops back down, allow next onset
+      if (inOnset) {
+        if (overall < ONSET_THRESH * 0.4) {
+          onsetSilenceCounter++;
+          if (onsetSilenceCounter > 3) inOnset = false;
+        } else {
+          onsetSilenceCounter = 0;
+        }
+      }
+
+      prevOverallEnergy = overall * 0.55 + prevOverallEnergy * 0.45;
+    }
+  }, 15);
+}
+
+// ─────────────────────────────────────────────
+// FOCUS MODE
+// ─────────────────────────────────────────────
+const FOCUS_COLORS = {
+  all:   { color:'var(--lime)',   label:'ALL INSTRUMENTS' },
+  kick:  { color:'var(--orange)', label:'KICK ONLY' },
+  snare: { color:'var(--yellow)', label:'SNARE ONLY' },
+  hihat: { color:'var(--green)',  label:'HI-HAT ONLY' },
+  clap:  { color:'var(--purple)', label:'CLAP ONLY' },
+};
+
+function setFocus(mode) {
+  focusMode = mode;
+
+  // Update buttons
+  document.querySelectorAll('.focus-btn').forEach(b => {
+    b.className = 'focus-btn';
+    const id = b.id.replace('focus-','');
+    if (id === mode) b.classList.add(`selected-${mode}`);
+  });
+
+  // Update indicator
+  const ind = document.getElementById('focusIndicator');
+  const fc  = FOCUS_COLORS[mode];
+  ind.textContent = fc.label;
+  ind.style.color = fc.color;
+  ind.style.borderColor = fc.color + '66';
+  ind.style.background = fc.color.replace('var(--','').replace(')','') + '10';
+
+  // Grey out non-active detection pills
+  TRACKS.forEach(t => {
+    const pill = document.getElementById('det' + t[0].toUpperCase() + t.slice(1));
+    if (mode === 'all' || mode === t) {
+      pill.style.opacity = '1';
+    } else {
+      pill.style.opacity = '0.2';
+    }
+  });
+
+  showToast(`Recording: ${fc.label}`);
+  emitCode(`setFocus('${mode}') // detect ${fc.label.toLowerCase()} only`);
+  addLog('JARVIS', `Focused on ${fc.label.toLowerCase()}. Beatbox only that sound now.`, null);
+}
+
+// ─────────────────────────────────────────────
+// RECORD TOGGLE
+// ─────────────────────────────────────────────
+async function toggleRecord() {
+  await initSynths();
+
+  if (!isRecording) {
+    const ok = await startMic();
+    isRecording = true;
+    recordStart = Date.now();
+
+    document.getElementById('recordBtn').classList.add('recording');
+    document.getElementById('recordLabel').textContent = 'STOP';
+    document.getElementById('statusDot').className = 'status-dot recording';
+
+    const focusLabel = FOCUS_COLORS[focusMode].label;
+    addLog('YOU', `Started recording — ${focusLabel}`, null);
+    addLog('JARVIS', ok
+      ? `Listening for ${focusLabel.toLowerCase()}. Beatbox now.`
+      : 'Mic unavailable. Use the pads.', null);
+    showToast(ok ? `◉ Recording ${focusLabel}` : 'Use pads — mic denied');
+    emitCode(`// ─── Take ${Date.now()} ───\nstartRecording('${focusMode}')`);
+
+  } else {
+    isRecording = false;
+    stopMic();
+
+    document.getElementById('recordBtn').classList.remove('recording');
+    document.getElementById('recordLabel').textContent = 'BEATBOX';
+    document.getElementById('statusDot').className = 'status-dot active';
+    setTimeout(() => document.getElementById('statusDot').className = 'status-dot', 2000);
+
+    const total = Object.values(hitLog).reduce((a,b) => a+b.length, 0);
+    const used  = TRACKS.filter(t => hitLog[t].length > 0);
+    addLog('JARVIS',
+      `Recorded ${total} hits. Tracks: ${used.join(', ') || 'none'}.`,
+      `${hitLog.kick.length}K · ${hitLog.snare.length}S · ${hitLog.hihat.length}HH · ${hitLog.clap.length}CL`
+    );
+    emitCode(`stopRecording() // ${total} hits logged`);
+    showToast(`${total} hits recorded`);
+  }
+}
+
+// ─────────────────────────────────────────────
+// MANUAL / CONTROLS
+// ─────────────────────────────────────────────
+function manualHit(type) {
+  if (!synthsReady) { initSynths().then(() => triggerDrum(type)); }
+  else triggerDrum(type);
+}
+
+function toggleMute(type) {
+  muted[type] = !muted[type];
+  document.getElementById(`mute-${type}`).classList.toggle('muted', muted[type]);
+  showToast(`${type.toUpperCase()} ${muted[type] ? 'muted' : 'unmuted'}`);
+  emitCode(`mute('${type}', ${muted[type]})`);
+}
+
+function setVol(type, val) {
+  document.getElementById('vol' + type[0].toUpperCase() + type.slice(1)).textContent = val;
+  const s = { kick:kickSynth, snare:snareSynth, hihat:hihatSynth, clap:clapSynth };
+  if (s[type] && synthsReady) s[type].volume.value = parseFloat(val);
+}
+
+function setSens(val) {
+  sensitivity = parseInt(val);
+  document.getElementById('sensVal').textContent = val;
+}
+
+function setBpm(val) {
+  bpm = parseInt(val);
+  document.getElementById('bpmDisplay').textContent = val;
+  document.getElementById('bpmVal').textContent = val;
+  Tone.Transport.bpm.value = bpm;
+}
+
+function togglePlay() {
+  if (isPlaying) {
+    stopPlayback();
+  } else {
+    startPlayback();
+  }
+}
+
+function startPlayback() {
+  const totalHits = Object.values(hitLog).reduce((a,b) => a+b.length, 0);
+  if (totalHits === 0) {
+    showToast('Nothing recorded yet');
+    addLog('JARVIS', 'Nothing to play — record something first.', null);
+    return;
+  }
+
+  // Clear any existing scheduled events
+  Tone.Transport.cancel();
+  Tone.Transport.stop();
+  Tone.Transport.position = 0;
+
+  // Find total duration (loop length)
+  const allTimes = Object.values(hitLog).flat();
+  const duration = allTimes.length > 0 ? Math.max(...allTimes) + 0.5 : 4;
+  const loopLen = Math.ceil(duration / (60/bpm * 4)) * (60/bpm * 4); // round to next bar
+
+  // Schedule every hit
+  TRACKS.forEach(type => {
+    hitLog[type].forEach(t => {
+      Tone.Transport.schedule((time) => {
+        if (muted[type]) return;
+        switch(type) {
+          case 'kick':  kickSynth.triggerAttackRelease('C1', '8n', time); break;
+          case 'snare': snareSynth.triggerAttackRelease('16n', time); break;
+          case 'hihat': hihatSynth.triggerAttackRelease('32n', time); break;
+          case 'clap':  clapSynth.triggerAttackRelease('16n', time); break;
+        }
+        // Flash pad at playback time too
+        Tone.getDraw().schedule(() => {
+          const pad = document.getElementById('pad' + type[0].toUpperCase() + type.slice(1));
+          if (pad) { pad.classList.add('hit'); setTimeout(() => pad.classList.remove('hit'), 80); }
+        }, time);
+      }, t);
+    });
+  });
+
+  // Loop
+  Tone.Transport.loopStart = 0;
+  Tone.Transport.loopEnd = loopLen;
+  Tone.Transport.loop = true;
+  Tone.Transport.bpm.value = bpm;
+  Tone.Transport.start();
+
+  isPlaying = true;
+  document.getElementById('playBtn').textContent = '⏸';
+  document.getElementById('playBtn').classList.add('active');
+  startPlayhead(loopLen);
+  showToast('Playing');
+  addLog('JARVIS', `Playing ${totalHits} hits, loop: ${loopLen.toFixed(1)}s`, null);
+}
+
+function stopPlayback() {
+  Tone.Transport.stop();
+  Tone.Transport.cancel();
+  Tone.Transport.loop = false;
+  isPlaying = false;
+  document.getElementById('playBtn').textContent = '▶';
+  document.getElementById('playBtn').classList.remove('active');
+  stopPlayhead();
+  showToast('Stopped');
+}
+
+function clearSession() {
+  isRecording = false; isPlaying = false;
+  if (isPlaying) stopPlayback();
+  stopMic();
+
+  document.getElementById('recordBtn').classList.remove('recording');
+  document.getElementById('recordLabel').textContent = 'BEATBOX';
+  document.getElementById('playBtn').textContent = '▶';
+  document.getElementById('playBtn').classList.remove('active');
+  document.getElementById('statusDot').className = 'status-dot';
+
+  TRACKS.forEach(t => {
+    hitLog[t] = [];
+    const c = document.getElementById(`clips-${t}`);
+    if (c) c.innerHTML = '';
+  });
+
+  addLog('JARVIS', 'Session cleared. Choose a focus mode and hit BEATBOX.', null);
+  emitCode('clearSession()');
+  showToast('Cleared');
+}
+
+// ─────────────────────────────────────────────
+// TIMELINE
+// ─────────────────────────────────────────────
+function buildTimeline() {
+  const ruler = document.getElementById('barRuler');
+  ruler.innerHTML = '';
+  for (let i = 1; i <= 16; i++) {
+    const m = document.createElement('div');
+    m.className = 'bar-marker';
+    m.textContent = i;
+    ruler.appendChild(m);
+  }
+
+  const container = document.getElementById('tracksContainer');
+  container.innerHTML = '';
+  TRACKS.forEach(type => {
+    const row = document.createElement('div');
+    row.className = 'track-row';
+    row.id = `track-${type}`;
+    row.innerHTML = `
+      <div class="track-info">
+        <div class="track-color-bar" style="background:${COLORS[type]}"></div>
+        <div>
+          <div class="track-name">${type.toUpperCase()}</div>
+          <div class="track-type">BEATBOX</div>
+        </div>
+        <button class="track-mute" id="mute-${type}" onclick="toggleMute('${type}')">M</button>
+      </div>
+      <div class="track-clips" id="clips-${type}"></div>
+    `;
+    container.appendChild(row);
+  });
+}
+
+function renderHitMarker(type, t) {
+  const clips = document.getElementById(`clips-${type}`);
+  if (!clips) return;
+  const pct = Math.min((t / TIMELINE_S) * 100, 99.5);
+  const m = document.createElement('div');
+  m.className = 'hit-marker';
+  m.style.cssText = `left:${pct}%; background:${COLORS[type]}; box-shadow:0 0 4px ${COLORS[type]}`;
+  clips.appendChild(m);
+}
+
+// ─────────────────────────────────────────────
+// CODE PANEL
+// ─────────────────────────────────────────────
+function emitCode(line) {
+  const editor = document.getElementById('codeEditor');
+  editor.value += '\n' + line;
+  editor.scrollTop = editor.scrollHeight;
+}
+
+function codeLog(type, msg) {
+  const out = document.getElementById('codeOutput');
+  const line = document.createElement('div');
+  line.className = 'code-out-line ' + type;
+  line.textContent = msg;
+  out.appendChild(line);
+  out.scrollTop = out.scrollHeight;
+}
+
+// Minimal sandboxed code runner
+function runCode() {
+  const code = document.getElementById('codeEditor').value;
+  codeLog('info', '// Running...');
+  try {
+    // Expose Jarvis API to the sandbox
+    const api = {
+      vol: (type, v) => { setVol(type, v); codeLog('ok', `// vol('${type}', ${v}) ✓`); },
+      mute: (type, m) => { muted[type] = m; document.getElementById(`mute-${type}`)?.classList.toggle('muted', m); codeLog('ok', `// mute('${type}', ${m}) ✓`); },
+      bpm: (v) => { setBpm(v); codeLog('ok', `// bpm(${v}) ✓`); },
+      setFocus: (m) => { setFocus(m); codeLog('ok', `// setFocus('${m}') ✓`); },
+      clearSession: () => { clearSession(); codeLog('ok', '// clearSession() ✓'); },
+      pattern: (type, steps, bpmVal) => {
+        codeLog('ok', `// pattern('${type}', [${steps}], ${bpmVal}) — playback coming in v0.3`);
+      },
+      log: (msg) => codeLog('info', `// ${msg}`),
+    };
+
+    const fn = new Function(...Object.keys(api), code);
+    fn(...Object.values(api));
+    codeLog('ok', '// Done');
+  } catch(err) {
+    codeLog('err', `// Error: ${err.message}`);
+  }
+}
+
+function clearCode() {
+  document.getElementById('codeEditor').value = '// Code cleared\n';
+  document.getElementById('codeOutput').innerHTML = '<div class="code-out-line info">// Output</div>';
+}
+
+function copyCode() {
+  navigator.clipboard.writeText(document.getElementById('codeEditor').value);
+  showToast('Code copied');
+}
+
+// ─────────────────────────────────────────────
+// VOICE CONTROL
+// ─────────────────────────────────────────────
+function toggleVoice() {
+  voiceEnabled ? disableVoice() : enableVoice();
+}
+
+function enableVoice() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) {
+    addLog('JARVIS', 'Voice needs Chrome. Use the text input.', null);
+    return;
+  }
+  speechRec = new SR();
+  speechRec.continuous = true;
+  speechRec.interimResults = false;
+  speechRec.onresult = e => {
+    const t = e.results[e.results.length-1][0].transcript.trim().toLowerCase();
+    addLog('YOU', t, null);
+    processCmd(t);
+  };
+  speechRec.onerror = e => { if(e.error !== 'no-speech') addLog('JARVIS', `Voice error: ${e.error}`, null); };
+  speechRec.start();
+  voiceEnabled = true;
+  document.getElementById('voiceOrb').className = 'voice-orb listening';
+  addLog('JARVIS', 'Listening. Try: "record kick", "stop", "play", "mute snare", "louder", "clear"', null);
+}
+
+function disableVoice() {
+  if (speechRec) speechRec.stop();
+  voiceEnabled = false;
+  document.getElementById('voiceOrb').className = 'voice-orb';
+}
+
+function sendCmd() {
+  const input = document.getElementById('voiceInput');
+  const cmd = input.value.trim().toLowerCase();
+  if (!cmd) return;
+  addLog('YOU', cmd, null);
+  processCmd(cmd);
+  input.value = '';
+}
+
+// ─────────────────────────────────────────────
+// COMMAND PARSER
+// ─────────────────────────────────────────────
+function processCmd(cmd) {
+
+  // Focus mode commands
+  const focusMatch = cmd.match(/record (kick|snare|hi.hat|hihat|clap|all|everything)/);
+  if (focusMatch) {
+    const m = focusMatch[1].replace('hi-hat','hihat').replace('everything','all');
+    setFocus(m);
+    emitCode(`setFocus('${m}') // voice command`);
+    return;
+  }
+
+  if (cmd.match(/start|beatbox|listen/) && !cmd.match(/stop/)) {
+    if (!isRecording) toggleRecord();
+    return;
+  }
+  if (cmd.match(/stop record|stop beat|stop listening/)) {
+    if (isRecording) toggleRecord();
+    return;
+  }
+  if (cmd.match(/^play$|play it|start play/)) {
+    if (!isPlaying) togglePlay();
+    return;
+  }
+  if (cmd.match(/^stop$|pause|stop play/)) {
+    if (isPlaying) togglePlay();
+    return;
+  }
+  if (cmd.match(/clear|reset|start over/)) {
+    clearSession();
+    return;
+  }
+
+  const muteMatch = cmd.match(/(mute|unmute)\s+(kick|snare|hi.hat|hihat|clap)/);
+  if (muteMatch) {
+    const t = muteMatch[2].replace('hi-hat','hihat');
+    muted[t] = muteMatch[1] === 'mute';
+    document.getElementById(`mute-${t}`).classList.toggle('muted', muted[t]);
+    addLog('JARVIS', `${t} ${muted[t] ? 'muted' : 'unmuted'}.`, null);
+    emitCode(`mute('${t}', ${muted[t]})`);
+    return;
+  }
+
+  if (cmd.match(/louder|turn up/)) {
+    const t = cmd.match(/kick|snare|hihat|hi.hat|clap/)?.[0]?.replace('hi-hat','hihat') || 'all';
+    adjustVol(t, +4);
+    addLog('JARVIS', `${t} louder.`, '+4dB');
+    emitCode(`vol('${t}', +4) // relative`);
+    return;
+  }
+  if (cmd.match(/quieter|turn down|lower/)) {
+    const t = cmd.match(/kick|snare|hihat|hi.hat|clap/)?.[0]?.replace('hi-hat','hihat') || 'all';
+    adjustVol(t, -4);
+    addLog('JARVIS', `${t} quieter.`, '-4dB');
+    emitCode(`vol('${t}', -4) // relative`);
+    return;
+  }
+
+  const bpmM = cmd.match(/(\d{2,3})\s*(bpm|tempo)/);
+  if (bpmM) {
+    const v = parseInt(bpmM[1]);
+    if (v >= 60 && v <= 200) { setBpm(v); addLog('JARVIS', `BPM → ${v}`, null); emitCode(`bpm(${v})`); }
+    return;
+  }
+
+  if (cmd.match(/help|what can/)) {
+    addLog('JARVIS', '"record kick/snare/hihat/clap/all" · "start" · "stop" · "play" · "mute [track]" · "louder/quieter [track]" · "[number] bpm" · "clear"', null);
+    return;
+  }
+
+  addLog('JARVIS', `I heard "${cmd}" but don't know that command yet. Phase 2 adds full AI understanding.`, null);
+}
+
+function adjustVol(target, delta) {
+  const synths = { kick:kickSynth, snare:snareSynth, hihat:hihatSynth, clap:clapSynth };
+  const types = target === 'all' ? TRACKS : [target];
+  types.forEach(t => {
+    if (synths[t] && synthsReady) synths[t].volume.value = Math.max(-40, Math.min(0, synths[t].volume.value + delta));
+  });
+}
+
+// ─────────────────────────────────────────────
+// VOICE LOG
+// ─────────────────────────────────────────────
+function addLog(who, text, action) {
+  const log = document.getElementById('voiceLog');
+  const el = document.createElement('div');
+  el.className = 'log-entry';
+  el.innerHTML = `
+    <div class="log-who" style="color:${who==='YOU'?'#FF6B35':'#CCFF00'}">${who}</div>
+    <div class="log-text">${text}</div>
+    ${action ? `<div class="log-action">↳ ${action}</div>` : ''}
+  `;
+  log.appendChild(el);
+  log.scrollTop = log.scrollHeight;
+}
+
+// ─────────────────────────────────────────────
+// TABS
+// ─────────────────────────────────────────────
+function switchTab(name, btn) {
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  document.querySelectorAll('.panel-content').forEach(p => p.classList.remove('active'));
+  btn.classList.add('active');
+  document.getElementById(`tab-${name}`).classList.add('active');
+}
+
+// ─────────────────────────────────────────────
+// TOAST
+// ─────────────────────────────────────────────
+let toastT = null;
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toastT);
+  toastT = setTimeout(() => t.classList.remove('show'), 2000);
+}
+
+// ─────────────────────────────────────────────
+// KEYBOARD
+// ─────────────────────────────────────────────
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+  switch(e.key.toLowerCase()) {
+    case 'r': toggleRecord(); break;
+    case ' ': e.preventDefault(); togglePlay(); break;
+    case 'q': manualHit('kick');  break;
+    case 'w': manualHit('snare'); break;
+    case 'e': manualHit('hihat'); break;
+    case 'a': manualHit('clap');  break;
+    case '1': setFocus('kick');   break;
+    case '2': setFocus('snare');  break;
+    case '3': setFocus('hihat');  break;
+    case '4': setFocus('clap');   break;
+    case '0': setFocus('all');    break;
+  }
+});
+
+// ─────────────────────────────────────────────
+// INIT
+// ─────────────────────────────────────────────
+buildTimeline();
+initSynths();
+setFocus('all');
+addLog('JARVIS', 'v0.2 ready. Pick a focus mode first (or "ALL"), then hit BEATBOX.', null);
+addLog('JARVIS', 'Shortcuts: 0=all 1=kick 2=snare 3=hihat 4=clap · R=record · Space=play · Q/W/E/A=pads', null);
+emitCode('// Jarvis v0.2 — session start\n// Every action is logged here as runnable code\n// Edit and hit RUN to replay any action');
+
+// ─────────────────────────────────────────────
+// PLAYHEAD BAR
+// ─────────────────────────────────────────────
+let playheadRafId = null;
+let playheadLoopLen = 4;
+
+function startPlayhead(loopLen) {
+  playheadLoopLen = loopLen;
+  document.getElementById('playheadThumb').style.display = 'block';
+  if (playheadRafId) cancelAnimationFrame(playheadRafId);
+
+  function tick() {
+    playheadRafId = requestAnimationFrame(tick);
+    const pos = Tone.Transport.seconds % playheadLoopLen;
+    const pct = (pos / playheadLoopLen) * 100;
+    document.getElementById('playheadFill').style.width = pct + '%';
+    document.getElementById('playheadThumb').style.left = pct + '%';
+    const secs = Math.floor(pos);
+    const ms = Math.floor((pos % 1) * 10);
+    document.getElementById('playheadTime').textContent =
+      Math.floor(secs/60) + ':' + String(secs%60).padStart(2,'0') + '.' + ms;
+  }
+  tick();
+}
+
+function stopPlayhead() {
+  if (playheadRafId) { cancelAnimationFrame(playheadRafId); playheadRafId = null; }
+  document.getElementById('playheadFill').style.width = '0%';
+  document.getElementById('playheadThumb').style.left = '0%';
+  document.getElementById('playheadThumb').style.display = 'none';
+  document.getElementById('playheadTime').textContent = '0:00';
+}
+
+function scrubPlayhead(e) {
+  if (!isPlaying) return;
+  const bar = document.getElementById('playheadBar');
+  const pct = e.offsetX / bar.offsetWidth;
+  Tone.Transport.seconds = pct * playheadLoopLen;
+}
+
+</script>
+</body>
+</html>
