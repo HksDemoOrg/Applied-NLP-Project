@@ -1,176 +1,197 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>JARVIS v0.2 — Beat Machine</title>
-  </head>
-  <body>
-    <!-- TOP BAR -->
-    <div class="topbar">
-      <div class="logo">JARVIS</div>
-      <span class="version">v0.2</span>
-      <div class="spacer"></div>
-      <span id="bpmDisplay" class="bpm-display">120</span>
-      <span class="bpm-label">BPM</span>
-      <button class="transport-btn" id="playBtn" onclick="togglePlay()">▶</button>
-      <button class="transport-btn" onclick="clearSession()">■</button>
-      <div class="status-dot" id="statusDot"></div>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Jarvis — v0.7</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Mono:wght@400;500&family=Barlow:wght@500;700;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<!-- Topbar -->
+<div class="topbar">
+  <div class="logo">JARVIS</div>
+  <div class="version">V0.7</div>
+  <div class="spacer"></div>
+  <button class="transport-btn" id="keyBtn" onclick="manageKey()" title="Set/clear Gemini API key" style="width:auto;padding:0 10px;font-family:'DM Mono';font-size:9px;letter-spacing:2px;">🔑 KEY</button>
+  <div class="status-dot" id="statusDot"></div>
+  <span class="bpm-display" id="bpmDisplay">120</span>
+  <span class="bpm-label">BPM</span>
+  <button class="transport-btn" id="playBtn" onclick="togglePlay()">▶</button>
+  <button class="transport-btn" onclick="clearSession()" title="Clear">⏹</button>
+</div>
+
+<!-- Main area -->
+<div class="main">
+
+  <!-- Left panel -->
+  <div class="left-panel">
+
+    <!-- Focused recording mode -->
+    <div class="panel-section">
+      <div class="panel-label">Recording Mode</div>
+      <div class="focus-label">What are you beatboxing?</div>
+      <div class="focus-grid">
+        <div class="focus-btn selected-all" id="focus-all"   onclick="setFocus('all')">ALL</div>
+        <div class="focus-btn" id="focus-kick"  onclick="setFocus('kick')">KICK</div>
+        <div class="focus-btn" id="focus-snare" onclick="setFocus('snare')">SNARE</div>
+        <div class="focus-btn" id="focus-hihat" onclick="setFocus('hihat')">HI-HAT</div>
+        <div class="focus-btn" id="focus-clap"  onclick="setFocus('clap')">CLAP</div>
+      </div>
+      <button class="record-btn" id="recordBtn" onclick="toggleRecord()">
+        <span>●</span>
+        <span id="recordLabel">BEATBOX</span>
+      </button>
     </div>
 
-    <!-- TAB BAR (for bottom panel) -->
-    <div class="tab-bar">
-      <button class="tab-btn active" onclick="switchTab('voice', this)">VOICE LOG</button>
-      <button class="tab-btn" onclick="switchTab('code', this)">CODE</button>
+    <!-- Drum pads -->
+    <div class="panel-section">
+      <div class="panel-label">Test Pads  <span style="color:#333;font-size:8px;letter-spacing:1px;">(Q W E A)</span></div>
+      <div class="pads-grid">
+        <div class="pad kick"  id="padKick"  onclick="manualHit('kick')">
+          <div class="pad-icon">🟠</div><div class="pad-name">KICK</div>
+        </div>
+        <div class="pad snare" id="padSnare" onclick="manualHit('snare')">
+          <div class="pad-icon">🟡</div><div class="pad-name">SNARE</div>
+        </div>
+        <div class="pad hihat" id="padHihat" onclick="manualHit('hihat')">
+          <div class="pad-icon">🟢</div><div class="pad-name">HI-HAT</div>
+        </div>
+        <div class="pad clap"  id="padClap"  onclick="manualHit('clap')">
+          <div class="pad-icon">🟣</div><div class="pad-name">CLAP</div>
+        </div>
+      </div>
     </div>
 
-    <!-- MAIN AREA -->
-    <div class="main">
+    <!-- Volume -->
+    <div class="panel-section">
+      <div class="panel-label">Volume</div>
+      <div class="vol-row">
+        <span class="vol-label">KICK</span>
+        <input type="range" class="vol-slider" min="0" max="100" value="80" oninput="setVol('kick',this.value)">
+        <span class="vol-val" id="volKick">80</span>
+      </div>
+      <div class="vol-row">
+        <span class="vol-label">SNARE</span>
+        <input type="range" class="vol-slider" min="0" max="100" value="75" oninput="setVol('snare',this.value)">
+        <span class="vol-val" id="volSnare">75</span>
+      </div>
+      <div class="vol-row">
+        <span class="vol-label">HIHAT</span>
+        <input type="range" class="vol-slider" min="0" max="100" value="65" oninput="setVol('hihat',this.value)">
+        <span class="vol-val" id="volHihat">65</span>
+      </div>
+      <div class="vol-row">
+        <span class="vol-label">CLAP</span>
+        <input type="range" class="vol-slider" min="0" max="100" value="70" oninput="setVol('clap',this.value)">
+        <span class="vol-val" id="volClap">70</span>
+      </div>
+    </div>
 
-      <!-- LEFT PANEL -->
-      <div class="left-panel">
+    <!-- Sensitivity -->
+    <div class="panel-section">
+      <div class="panel-label">Sensitivity</div>
+      <div class="vol-row">
+        <span class="vol-label">SENS</span>
+        <input type="range" class="vol-slider" min="1" max="10" value="5" oninput="setSens(this.value)">
+        <span class="vol-val" id="sensVal">5</span>
+      </div>
+      <div class="vol-row">
+        <span class="vol-label">BPM</span>
+        <input type="range" class="vol-slider" min="60" max="200" value="120" oninput="setBpm(this.value)">
+        <span class="vol-val" id="bpmVal">120</span>
+      </div>
+    </div>
 
-        <!-- Focus + Record -->
-        <div class="panel-section">
-          <div class="panel-label">Focus Mode</div>
-          <div class="focus-grid">
-            <button class="focus-btn" id="focus-all"   onclick="setFocus('all')"   style="grid-column:span 2">ALL</button>
-            <button class="focus-btn" id="focus-kick"  onclick="setFocus('kick')">KICK</button>
-            <button class="focus-btn" id="focus-snare" onclick="setFocus('snare')">SNARE</button>
-            <button class="focus-btn" id="focus-hihat" onclick="setFocus('hihat')">HI-HAT</button>
-            <button class="focus-btn" id="focus-clap"  onclick="setFocus('clap')">CLAP</button>
-          </div>
-          <button class="record-btn" id="recordBtn" onclick="toggleRecord()">
-            ◉ <span id="recordLabel">BEATBOX</span>
-          </button>
-        </div>
+  </div>
 
-        <!-- Drum Pads -->
-        <div class="panel-section">
-          <div class="panel-label">Pads <span style="color:#333;font-size:9px">[Q / W / E / A]</span></div>
-          <div class="pads-grid">
-            <div class="pad kick"  id="padKick"  onclick="manualHit('kick')">
-              <div class="pad-icon">🥁</div>
-              <div class="pad-name">KICK [Q]</div>
-            </div>
-            <div class="pad snare" id="padSnare" onclick="manualHit('snare')">
-              <div class="pad-icon">🪘</div>
-              <div class="pad-name">SNARE [W]</div>
-            </div>
-            <div class="pad hihat" id="padHihat" onclick="manualHit('hihat')">
-              <div class="pad-icon">🎵</div>
-              <div class="pad-name">HI-HAT [E]</div>
-            </div>
-            <div class="pad clap"  id="padClap"  onclick="manualHit('clap')">
-              <div class="pad-icon">👏</div>
-              <div class="pad-name">CLAP [A]</div>
-            </div>
-          </div>
-        </div>
+  <!-- Center -->
+  <div class="center-area">
 
-        <!-- Volume -->
-        <div class="panel-section">
-          <div class="panel-label">Volume</div>
-          <div class="vol-row">
-            <span class="vol-label">KICK</span>
-            <input class="vol-slider" type="range" min="-40" max="0" value="-6"  oninput="setVol('kick',  +this.value)" />
-            <span class="vol-val" id="volKick">-6</span>
-          </div>
-          <div class="vol-row">
-            <span class="vol-label">SNARE</span>
-            <input class="vol-slider" type="range" min="-40" max="0" value="-8"  oninput="setVol('snare', +this.value)" />
-            <span class="vol-val" id="volSnare">-8</span>
-          </div>
-          <div class="vol-row">
-            <span class="vol-label">HI-HAT</span>
-            <input class="vol-slider" type="range" min="-40" max="0" value="-12" oninput="setVol('hihat', +this.value)" />
-            <span class="vol-val" id="volHihat">-12</span>
-          </div>
-          <div class="vol-row">
-            <span class="vol-label">CLAP</span>
-            <input class="vol-slider" type="range" min="-40" max="0" value="-10" oninput="setVol('clap',  +this.value)" />
-            <span class="vol-val" id="volClap">-10</span>
-          </div>
-        </div>
+    <!-- Waveform -->
+    <div class="visualizer">
+      <canvas id="waveCanvas"></canvas>
+      <div class="vis-label">MIC INPUT</div>
+      <div class="focus-indicator" id="focusIndicator"
+           style="background:rgba(204,255,0,0.08); border:1px solid rgba(204,255,0,0.3); color:var(--lime);">
+        ALL INSTRUMENTS
+      </div>
+      <div class="detection-bar">
+        <div class="det-pill" id="detKick">KICK</div>
+        <div class="det-pill" id="detSnare">SNARE</div>
+        <div class="det-pill" id="detHihat">HIHAT</div>
+        <div class="det-pill" id="detClap">CLAP</div>
+      </div>
+    </div>
 
-        <!-- Sensitivity + BPM -->
-        <div class="panel-section">
-          <div class="panel-label">Sensitivity</div>
-          <div class="vol-row">
-            <span class="vol-label">SENS</span>
-            <input class="vol-slider" type="range" min="1" max="10" value="5" oninput="setSens(+this.value)" />
-            <span class="vol-val" id="sensVal">5</span>
-          </div>
-          <div class="panel-label" style="margin-top:10px">BPM</div>
-          <div class="vol-row">
-            <input class="vol-slider" type="range" min="60" max="200" value="120" oninput="setBpm(+this.value)" style="flex:1" />
-            <span class="vol-val" id="bpmVal">120</span>
-          </div>
-        </div>
+    <!-- Playhead progress bar -->
+    <!-- Timeline -->
+    <div class="timeline-wrapper">
+      <div class="bar-ruler" id="barRuler"></div>
+      <div class="tracks-container" id="tracksContainer">
+        <!-- Vertical playhead line — lives inside tracks for exact alignment -->
+        <div id="playheadLine" style="
+          position:absolute; top:0; bottom:0; width:2px;
+          background:var(--lime); z-index:10; left:0%;
+          display:none; pointer-events:none;
+          box-shadow:0 0 6px rgba(204,255,0,0.5);
+        "></div>
+      </div>
+    </div>
 
-      </div><!-- /left-panel -->
-
-      <!-- CENTER AREA -->
-      <div class="center-area">
-
-        <!-- Waveform -->
-        <div class="visualizer">
-          <canvas id="waveCanvas"></canvas>
-          <div class="vis-label">WAVEFORM</div>
-          <div class="focus-indicator" id="focusIndicator">ALL INSTRUMENTS</div>
-          <div class="detection-bar">
-            <div class="det-pill" id="detKick">KICK</div>
-            <div class="det-pill" id="detSnare">SNARE</div>
-            <div class="det-pill" id="detHihat">HH</div>
-            <div class="det-pill" id="detClap">CLAP</div>
-          </div>
-        </div>
-
-        <!-- Timeline -->
-        <div class="timeline-wrapper">
-          <div class="playhead-bar" id="playheadBar" onclick="scrubPlayhead(event)">
-            <div class="playhead-fill" id="playheadFill"></div>
-            <div class="playhead-thumb" id="playheadThumb" style="display:none"></div>
-            <span class="playhead-time" id="playheadTime">0:00</span>
-          </div>
-          <div class="bar-ruler" id="barRuler"></div>
-          <div class="tracks-container" id="tracksContainer"></div>
-        </div>
-
-      </div><!-- /center-area -->
-
-    </div><!-- /main -->
-
-    <!-- BOTTOM PANEL -->
+    <!-- Bottom tabbed panel -->
     <div class="bottom-panel">
+      <div class="tab-bar">
+        <button class="tab-btn active" onclick="switchTab('voice', this)">◉ Voice Log</button>
+        <button class="tab-btn" onclick="switchTab('code', this)">⌥ Code Output</button>
+        <button class="tab-btn" onclick="switchTab('trace', this)">⟳ STE Trace</button>
+        <button class="tab-btn" onclick="switchTab('memory', this)">◆ Plugin Memory</button>
+      </div>
 
-      <!-- Voice log tab -->
+      <!-- Voice log -->
       <div class="panel-content active" id="tab-voice">
         <div class="voice-area">
           <div class="voice-log" id="voiceLog"></div>
           <div class="voice-input-row">
-            <div class="voice-orb" id="voiceOrb" onclick="toggleVoice()">🎙</div>
-            <input
-              class="voice-text-input"
-              id="voiceInput"
-              placeholder='Type a command… "record kick", "bpm 140", "louder", "clear"'
-              onkeydown="if(event.key==='Enter') sendCmd()"
-            />
-            <button class="send-btn" onclick="sendCmd()">↵</button>
+            <div class="voice-orb" id="voiceOrb" onclick="toggleVoice()">🎤</div>
+            <input class="voice-text-input" id="voiceInput"
+                   placeholder="Type a command or click 🎤 for voice..."
+                   onkeydown="if(event.key==='Enter') sendCmd()">
+            <button class="send-btn" onclick="sendCmd()">↑</button>
           </div>
         </div>
       </div>
 
-      <!-- Code tab -->
+      <!-- Code panel -->
       <div class="panel-content" id="tab-code">
         <div class="code-area">
           <div class="code-editor-wrap">
-            <textarea class="code-editor" id="codeEditor" spellcheck="false"></textarea>
+            <textarea class="code-editor" id="codeEditor" spellcheck="false">// Jarvis v0.6 — full API + plugin stubs
+// Every voice/pad action is logged here as code
+
+// Example: effects
+// setEQ('kick', { highCut: 5000, lowShelf: 3 })
+// setReverb('snare', { wet: 0.3, roomSize: 0.7 })
+// setDistortion('kick', { amount: 0.4 })
+// setCompressor('snare', { attack: 5, ratio: 4 })
+
+// Example: controls
+// setBpm(140)
+// setVol('kick', 90)
+// toggleMute('snare')
+// solo('kick')
+// setVelocity('hihat', 0.5)
+// getProjectState()
+</textarea>
             <div class="code-toolbar">
-              <button class="code-btn run" onclick="runCode()">RUN</button>
+              <button class="code-btn run" onclick="runCode()">▶ RUN</button>
               <button class="code-btn" onclick="clearCode()">CLEAR</button>
               <button class="code-btn" onclick="copyCode()">COPY</button>
+              <span style="font-family:'DM Mono';font-size:9px;color:#333;margin-left:8px;letter-spacing:1px;">
+                Every voice command writes its equivalent code here
+              </span>
             </div>
           </div>
           <div class="code-output" id="codeOutput">
@@ -179,11 +200,51 @@
         </div>
       </div>
 
-    </div><!-- /bottom-panel -->
+      <!-- STE trace panel -->
+      <div class="panel-content" id="tab-trace">
+        <div class="trace-area" id="traceArea">
+          <div class="trace-empty">No command run yet. STE traces appear here — each attempt, the error, and what was learned.</div>
+        </div>
+      </div>
 
-    <!-- Toast notification -->
-    <div class="toast" id="toast"></div>
+      <!-- Plugin memory panel -->
+      <div class="panel-content" id="tab-memory">
+        <div class="memory-area" id="memoryArea">
+          <div class="trace-empty">Plugin memory is empty. As Jarvis tries parameter names and learns from errors, discoveries accumulate here and feed into every future prompt.</div>
+        </div>
+      </div>
+    </div>
+  </div>
 
-    <script type="module" src="/src/main.ts"></script>
-  </body>
+</div>
+
+<!-- Toast -->
+<div class="toast" id="toast"></div>
+
+<!--
+  Script load order matters — these are classic <script> tags (not modules),
+  so everything shares the global scope. Load dependencies first.
+
+  state.js         → globals, constants, projectState
+  config.js        → API key management
+  plugin-memory.js → depends on state, UI stubs
+  plugins.js       → depends on state, plugin-memory
+  audio.js         → depends on state, plugins (via toneNodes reference)
+  api.js           → depends on state, audio, plugins
+  transport.js     → depends on state, audio, api
+  ui.js            → depends on state, plugin-memory
+  llm.js           → depends on api, ui, plugin-memory, config
+  main.js          → init — must be last
+-->
+<script src="state.js"></script>
+<script src="config.js"></script>
+<script src="plugin-memory.js"></script>
+<script src="plugins.js"></script>
+<script src="audio.js"></script>
+<script src="api.js"></script>
+<script src="transport.js"></script>
+<script src="ui.js"></script>
+<script src="llm.js"></script>
+<script src="main.js"></script>
+</body>
 </html>

@@ -20,9 +20,9 @@ SYSTEM_PROMPT = """You control a drum machine via JavaScript.
 The available channels are: kick, snare, hihat, clap.
 
 AVAILABLE PLUGIN TYPES AND THEIR PARAMETERS:
-reverb     → Mix (0-1), PreDelay (0-500), DecayTime (0.1-10), Size (0-1), HiCut (1000-20000), Dampening (0-100)
-compressor → Threshold (-60-0), Ratio (1-20), Attack (0.005-250), Release (1-5000), Knee (0-72)
-saturation → Drive (0-10), Style (A/E/N/T/P), Tone (-5 to 5), Mix (0-100)
+reverb     → Mix (0-100), PreDelay (0-500), DecayTime (0.1-10), Size (0-1), HiCut (1000-20000), Dampening (0-100)
+compressor → Threshold (-60-0), Ratio (1-20), Attack (0.005-250), Release (1-2500), Knee (0-72)
+saturation → Drive (0-100), Style (A/E/N/T/P), Tone (-5 to 5), Mix (0-100)
 eq         → Band1_Frequency to Band8_Frequency (20-20000), Band1_Gain to Band8_Gain (-15 to +15), Band1_Q to Band8_Q (0.1-10)
 
 FUNCTION TO USE:
