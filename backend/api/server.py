@@ -190,6 +190,159 @@ def run_prolog_solver(descriptor, channels, state):
     return calls
 
 
+# ─── Tier 2 — LLM-generated temporary Prolog rules ───────────────────────
+
+TIER2_SYSTEM_PROMPT = """You write temporary Prolog rules for a drum machine.
+
+Given a user command, output:
+LINE 1: a snake_case atom describing the sound quality (e.g. fuzzy, aggressive, vintage)
+REMAINING LINES: rule/5 Prolog facts for that atom
+
+Rule format (one per line, ending with a period):
+  rule(descriptor, effect, param, direction, delta).
+
+Valid (effect, param) pairs:
+  reverb,     wet        — reverb mix 0.0-1.0       deltas 0.05-0.3
+  reverb,     decay      — reverb tail 0.1-10.0     deltas 0.5-2.0
+  compressor, attack     — attack ms 1-100           deltas 5-20
+  compressor, release    — release ms 50-500         deltas 50-150
+  compressor, ratio      — ratio 1-20                deltas 1-5
+  compressor, threshold  — threshold dB -60-0        deltas 3-12
+  eq,         highCut    — high-cut Hz 1000-20000    deltas 1000-5000
+  eq,         lowShelf   — low shelf dB -12-12       deltas 1-5
+  eq,         midGain    — mid gain dB -12-12        deltas 1-4
+  eq,         midFreq    — mid frequency Hz 200-8000 set_absolute only
+  channel,    velocity   — note velocity 0.0-1.0     deltas 0.05-0.2
+  channel,    volume     — channel volume 0-100       deltas 5-20
+  channel,    swing      — swing 0.0-1.0              deltas 0.05-0.3
+  global,     bpm        — tempo BPM 40-300           deltas 5-20
+
+Valid directions: increase | decrease | set_absolute
+
+Example output for "make it sound vintage":
+vintage
+rule(vintage, eq, highCut, decrease, 4000).
+rule(vintage, eq, lowShelf, increase, 2).
+rule(vintage, reverb, wet, increase, 0.15).
+rule(vintage, reverb, decay, increase, 1.0).
+rule(vintage, channel, velocity, decrease, 0.1).
+
+RULES:
+- Line 1: the descriptor atom only (no punctuation, no "rule(...)")
+- Use only (effect, param) pairs from the list above
+- No explanation, no comments, no markdown, no backticks"""
+
+VALID_EFFECT_PARAMS = {
+    ('reverb',     'wet'),
+    ('reverb',     'decay'),
+    ('compressor', 'attack'),
+    ('compressor', 'release'),
+    ('compressor', 'ratio'),
+    ('compressor', 'threshold'),
+    ('eq',         'highCut'),
+    ('eq',         'lowShelf'),
+    ('eq',         'midGain'),
+    ('eq',         'midFreq'),
+    ('channel',    'velocity'),
+    ('channel',    'volume'),
+    ('channel',    'swing'),
+    ('global',     'bpm'),
+}
+
+_RULE_RE = re.compile(
+    r'^rule\('
+    r'\w+,\s*'
+    r'(reverb|compressor|eq|channel|global),\s*'
+    r'(wet|decay|attack|release|ratio|threshold|highCut|lowShelf|midGain|midFreq|velocity|volume|swing|bpm),\s*'
+    r'(increase|decrease|set_absolute),\s*'
+    r'[+-]?\d+(?:\.\d+)?'
+    r'\)\.$'
+)
+
+
+def _validate_rules(lines):
+    """Keep only syntactically valid rule/5 lines with whitelisted (effect, param) pairs."""
+    valid = []
+    for line in lines:
+        m = _RULE_RE.match(line.strip())
+        if not m:
+            continue
+        effect, param = m.group(1), m.group(2)
+        if (effect, param) in VALID_EFFECT_PARAMS:
+            valid.append(line.strip())
+    return valid
+
+
+def _generate_tier2_rules(text):
+    """Ask Gemini to coin a descriptor atom and write rule/5 facts for it.
+    Returns (atom_str, [validated_rule_lines]) or (None, [])."""
+    raw = call_gemini(TIER2_SYSTEM_PROMPT, text, {})
+    lines = [l.strip() for l in raw.strip().split('\n') if l.strip()]
+    if not lines:
+        return None, []
+    atom = lines[0].rstrip('.')
+    if not re.match(r'^[a-z][a-z0-9_]*$', atom):
+        return None, []
+    rule_lines = _validate_rules(lines[1:])
+    return atom, rule_lines
+
+
+def run_tier2(text, channels, state):
+    """Generate LLM Prolog rules, run solver, return JS API call strings."""
+    atom, rule_lines = _generate_tier2_rules(text)
+    if not atom or not rule_lines:
+        return []
+
+    calls = []
+    bpm_emitted = False
+
+    with _prolog_lock:
+        try:
+            for rule_line in rule_lines:
+                _prolog.assertz(rule_line.rstrip('.'))
+
+            for ch in channels:
+                for effect, param in ALL_EFFECTS_PARAMS:
+                    try:
+                        value = float(STATE_READERS[(effect, param)](state, ch))
+                    except Exception:
+                        value = 0.0
+                    _prolog.assertz(f'current_state({ch}, {effect}, {param}, {value})')
+                bpm_val = float(state.get('bpm', 120))
+                _prolog.assertz(f'current_state({ch}, global, bpm, {bpm_val})')
+
+            for ch in channels:
+                results = list(_prolog.query(f'apply_rules({atom}, {ch}, _, Mods)'))
+                if not results:
+                    continue
+                for mod_str in results[0]['Mods']:
+                    parsed = _parse_mod(mod_str)
+                    if not parsed:
+                        continue
+                    ch_out, effect, param, new_val = parsed
+                    key = (effect, param)
+
+                    if key in PROLOG_TO_PLUGIN:
+                        plugin_type, api_param, transform = PROLOG_TO_PLUGIN[key]
+                        api_val = transform(new_val) if transform else round(new_val, 4)
+                        calls.append(f"pluginSetParam('{ch_out}', '{plugin_type}', '{api_param}', {api_val})")
+                    elif key in NON_PLUGIN_EFFECTS:
+                        if key == ('global', 'bpm'):
+                            if bpm_emitted:
+                                continue
+                            bpm_emitted = True
+                        calls.append(NON_PLUGIN_EFFECTS[key](ch_out, new_val))
+
+        finally:
+            try:
+                list(_prolog.query(f'retractall(rule({atom}, _, _, _, _))'))
+            except Exception:
+                pass
+            list(_prolog.query('retractall(current_state(_,_,_,_))'))
+
+    return calls
+
+
 # ─── Gemini fallback ───────────────────────────────────────────────────────
 
 SYSTEM_PROMPT = """You control a drum machine via JavaScript.
@@ -248,8 +401,9 @@ def handle_command():
     execution_error = data.get('execution_error')
     previous_calls  = data.get('previous_calls')
 
-    # Tier 1 — Prolog symbolic solver
-    # Only on first attempt (not on execution-error retries, which go straight to Gemini)
+    # Tier 1 — permanent Prolog rules (known descriptors)
+    # Tier 2 — LLM-generated temporary Prolog rules (unknown descriptors)
+    # Only on first attempt; execution-error retries go straight to Tier 3
     if not execution_error:
         descriptor, channels = extract_descriptor(text)
         if descriptor:
@@ -259,6 +413,15 @@ def handle_command():
                     return jsonify({'status': 'ok', 'calls': calls, 'attempt': 1, 'tier': 1})
             except Exception as e:
                 app.logger.warning(f'Prolog solver failed ({descriptor}): {e}')
+        else:
+            lower = text.lower().replace('hi-hat', 'hihat')
+            channels = [ch for ch in CHANNELS if ch in lower] or CHANNELS
+            try:
+                calls = run_tier2(text, channels, state)
+                if calls:
+                    return jsonify({'status': 'ok', 'calls': calls, 'attempt': 1, 'tier': 2})
+            except Exception as e:
+                app.logger.warning(f'Tier 2 failed: {e}')
 
     # Tier 3 — Gemini fallback
     MAX_RETRIES = 3
@@ -309,11 +472,11 @@ def handle_baseline():
 
 @app.route('/health', methods=['GET'])
 def health():
-    return jsonify({'status': 'ok', 'version': 'tier1'})
+    return jsonify({'status': 'ok', 'version': 'tier2'})
 
 
 if __name__ == '__main__':
-    print("Jarvis Logic-LM backend — Tier 1 (Prolog) + Tier 3 (Gemini fallback)")
+    print("Jarvis Logic-LM backend — Tier 1 (Prolog) + Tier 2 (LLM→Prolog) + Tier 3 (Gemini fallback)")
     print("Endpoints:")
     print("  POST http://localhost:5000/command")
     print("  POST http://localhost:5000/command-baseline")

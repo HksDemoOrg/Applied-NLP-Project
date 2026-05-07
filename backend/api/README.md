@@ -5,9 +5,9 @@ commands ("make it darker", "warmer", "lo-fi") through a three-tier fallback:
 
 | Tier | What it does | When it fires |
 |------|-------------|---------------|
-| **1** | Permanent Prolog rules + solver | Descriptor found in command |
-| **2** | LLM-generated temporary Prolog rules | *(coming — Tier 2)* |
-| **3** | Direct Gemini call | No descriptor match, or Prolog produces nothing |
+| **1** | Permanent Prolog rules + solver | Known descriptor found in command |
+| **2** | LLM-generated temporary Prolog rules | Unknown descriptor — Gemini writes rules, solver runs them |
+| **3** | Direct Gemini call | No Prolog output from either tier, or execution-error retry |
 
 The response format is identical across all tiers so the frontend never needs
 to change. A `"tier"` field in the response tells you which path fired.
@@ -104,16 +104,19 @@ no Prolog, no retry. Used as condition (a) in the eval table.
 ## Testing
 
 ```bash
-# Tier 1 tests (Prolog solver + fallback)
+# Tier 1 tests (permanent Prolog rules)
 bash api/test_tier1.sh
 
-# Tier 3 tests (original Gemini-only tests)
+# Tier 2 tests (LLM-generated Prolog rules)
+bash api/test_tier2.sh
+
+# Tier 3 tests (Gemini-only baseline)
 bash api/test_tier3.sh
 ```
 
-Tests 2–6 in `test_tier1.sh` should all return `"tier": 1`.
-Test 7 should return `"tier": 3` (Gemini fallback).
-Test 8 hits `/command-baseline` — no `tier` field.
+**test_tier1.sh** — Tests 2–6 return `"tier": 1`. Test 7 returns `"tier": 2` or `"tier": 3` (no known descriptor). Test 8 hits `/command-baseline`.
+
+**test_tier2.sh** — Tests 2–5 return `"tier": 2` (unknown descriptors). Test 6 confirms Tier 1 still fires for known descriptors. Test 7 hits `/command-baseline`.
 
 ---
 
@@ -122,17 +125,41 @@ Test 8 hits `/command-baseline` — no `tier` field.
 ```
 backend/
 ├── api/
-│   ├── server.py          # Flask server (Tier 1 + Tier 3 fallback)
+│   ├── server.py          # Flask server (Tier 1 + Tier 2 + Tier 3 fallback)
 │   ├── test_tier1.sh     # Tier 1 test script
-│   ├── test_tier3.sh     # Original Tier 3 test script
+│   ├── test_tier2.sh     # Tier 2 test script
+│   ├── test_tier3.sh     # Tier 3 / baseline test script
 │   ├── tier1.md          # Tier 1 sample outputs
+│   ├── tier2.md          # Tier 2 sample outputs
 │   ├── tier3.md          # Tier 3 sample outputs
 │   ├── .env              # Your Gemini key (not committed)
 │   └── .env.example      # Template
 ├── solver/
-│   └── jarvis-rules.pl   # Prolog knowledge base (descriptor → parameter rules)
+│   └── jarvis-rules.pl   # Prolog knowledge base (permanent descriptor rules)
 └── requirements.txt
 ```
+
+---
+
+## How Tier 2 works
+
+1. The `/command` route reaches Tier 2 when `extract_descriptor()` finds **no known descriptor** in the command text (e.g. "make it sound vintage", "more fuzzy kick").
+
+2. `_generate_tier2_rules(text)` sends the command to Gemini with `TIER2_SYSTEM_PROMPT`, which asks for:
+   - **Line 1:** a snake_case Prolog atom naming the descriptor (e.g. `vintage`)
+   - **Remaining lines:** `rule/5` Prolog facts for that atom (e.g. `rule(vintage, eq, highCut, decrease, 4000).`)
+
+3. `_validate_rules()` runs a strict regex check on every rule line and drops any that:
+   - Don't match `rule(atom, effect, param, direction, number).` exactly
+   - Use an (effect, param) pair not in the whitelist (`VALID_EFFECT_PARAMS`)
+
+4. The validated rules are `assertz`'d into the live Prolog engine, then `apply_rules/4` is queried for each target channel exactly as in Tier 1.
+
+5. After the query, `retractall(rule(atom, _, _, _, _))` cleans up the temporary rules so they don't affect future requests.
+
+6. Results are translated to `pluginSetParam()` / utility calls using the same `PROLOG_TO_PLUGIN` / `NON_PLUGIN_EFFECTS` mappings as Tier 1.
+
+7. If Gemini returns invalid rules or the solver produces no output, the request falls through to Tier 3.
 
 ---
 
