@@ -80,7 +80,7 @@ Three graceful fallbacks built in:
 
 ### 3.4 Partner delivered Tier 3 (April 23, ahead of April 26 commitment)
 
-Nah used partner's Claude account to apply integration patches and review partner's `tier3.py`. **Bugs I identified in partner's system prompt:**
+Nah used partner's Claude account to apply integration patches and review partner's `server.py`. **Bugs I identified in partner's system prompt:**
 
 | Parameter | Partner's prompt says | Stub schema actually expects |
 |-----------|----------------------|------------------------------|
@@ -182,7 +182,7 @@ Full v0.7 codebase, with sparse-mode patches applied. 12 files. If next chat nee
 
 ## 5. Files I still need or am waiting on
 
-- **Partner's latest `tier3.py`** — to confirm range bugs are fixed. Last version Nah uploaded (April 29) still had the bugs.
+- **Partner's latest `server.py`** — to confirm range bugs are fixed. Last version Nah uploaded (April 29) still had the bugs.
 - **Partner's `tier1_backend.py`** when it lands (May 3, possibly slipping)
 - **Partner's slides** — he committed to April 25 delivery, never confirmed
 - **Eval dataset CSV** — doesn't exist yet, generating it is part of next chat's work

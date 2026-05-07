@@ -41,7 +41,7 @@ cp api/.env.example api/.env
 ```bash
 cd backend
 source venv/bin/activate
-python api/tier3.py
+python api/server.py
 ```
 
 Server starts on `http://localhost:5000`.
@@ -122,7 +122,7 @@ Test 8 hits `/command-baseline` — no `tier` field.
 ```
 backend/
 ├── api/
-│   ├── tier3.py          # Flask server (Tier 1 + Tier 3 fallback)
+│   ├── server.py          # Flask server (Tier 1 + Tier 3 fallback)
 │   ├── test_tier1.sh     # Tier 1 test script
 │   ├── test_tier3.sh     # Original Tier 3 test script
 │   ├── tier1.md          # Tier 1 sample outputs
