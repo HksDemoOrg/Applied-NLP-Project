@@ -40,6 +40,9 @@ range(saturation,   amount,    0.0,   1.0).
 range(noise,        amount,    0.0,   1.0).
 
 
+:- dynamic rule/5.
+
+
 % ============================================
 % TONAL DESCRIPTORS
 % ============================================
