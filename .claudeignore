@@ -1,0 +1,10 @@
+backend/venv/
+backend/api/.env
+.git/
+.codegraph/
+*.log
+*.lock
+frontend/repomix-output.xml
+frontend/CHANGELOG.md
+frontend/PATCH_NOTES.md
+docs/
