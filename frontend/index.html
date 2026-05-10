@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Jarvis — v0.7</title>
+<title>Jarvis — v0.8.1</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
 <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Mono:wght@400;500&family=Barlow:wght@500;700;900&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="styles.css">
@@ -13,7 +13,7 @@
 <!-- Topbar -->
 <div class="topbar">
   <div class="logo">JARVIS</div>
-  <div class="version">V0.7</div>
+  <div class="version">V0.8.1</div>
   <div class="spacer"></div>
   <button class="transport-btn" id="keyBtn" onclick="manageKey()" title="Set/clear Gemini API key" style="width:auto;padding:0 10px;font-family:'DM Mono';font-size:9px;letter-spacing:2px;">🔑 KEY</button>
   <div class="status-dot" id="statusDot"></div>
@@ -66,41 +66,44 @@
     </div>
 
     <!-- Volume -->
+    <!-- v0.8.1: slider IDs added so transport.js can sync DOM thumbs after
+         code-driven setVol calls (LLM, live mode, manual editor) and
+         clearSession can reset thumbs to defaults. -->
     <div class="panel-section">
       <div class="panel-label">Volume</div>
       <div class="vol-row">
         <span class="vol-label">KICK</span>
-        <input type="range" class="vol-slider" min="0" max="100" value="80" oninput="setVol('kick',this.value)">
+        <input type="range" id="volKickSlider" class="vol-slider" min="0" max="100" value="80" oninput="setVol('kick',this.value)">
         <span class="vol-val" id="volKick">80</span>
       </div>
       <div class="vol-row">
         <span class="vol-label">SNARE</span>
-        <input type="range" class="vol-slider" min="0" max="100" value="75" oninput="setVol('snare',this.value)">
+        <input type="range" id="volSnareSlider" class="vol-slider" min="0" max="100" value="75" oninput="setVol('snare',this.value)">
         <span class="vol-val" id="volSnare">75</span>
       </div>
       <div class="vol-row">
         <span class="vol-label">HIHAT</span>
-        <input type="range" class="vol-slider" min="0" max="100" value="65" oninput="setVol('hihat',this.value)">
+        <input type="range" id="volHihatSlider" class="vol-slider" min="0" max="100" value="65" oninput="setVol('hihat',this.value)">
         <span class="vol-val" id="volHihat">65</span>
       </div>
       <div class="vol-row">
         <span class="vol-label">CLAP</span>
-        <input type="range" class="vol-slider" min="0" max="100" value="70" oninput="setVol('clap',this.value)">
+        <input type="range" id="volClapSlider" class="vol-slider" min="0" max="100" value="70" oninput="setVol('clap',this.value)">
         <span class="vol-val" id="volClap">70</span>
       </div>
     </div>
 
-    <!-- Sensitivity -->
+    <!-- Sensitivity + BPM (also need IDs for code-driven sync + clearSession reset) -->
     <div class="panel-section">
       <div class="panel-label">Sensitivity</div>
       <div class="vol-row">
         <span class="vol-label">SENS</span>
-        <input type="range" class="vol-slider" min="1" max="10" value="5" oninput="setSens(this.value)">
+        <input type="range" id="sensSlider" class="vol-slider" min="1" max="10" value="5" oninput="setSens(this.value)">
         <span class="vol-val" id="sensVal">5</span>
       </div>
       <div class="vol-row">
         <span class="vol-label">BPM</span>
-        <input type="range" class="vol-slider" min="60" max="200" value="120" oninput="setBpm(this.value)">
+        <input type="range" id="bpmSlider" class="vol-slider" min="60" max="200" value="120" oninput="setBpm(this.value)">
         <span class="vol-val" id="bpmVal">120</span>
       </div>
     </div>
@@ -126,28 +129,38 @@
       </div>
     </div>
 
-    <!-- Playhead progress bar -->
     <!-- Timeline -->
+    <!-- Note: the static <div id="playheadLine"> previously here has been
+         removed. buildTimeline() in transport.js sets innerHTML='' on
+         tracksContainer and re-creates the playheadLine element from
+         scratch, so the static one was always being nuked on init. -->
     <div class="timeline-wrapper">
       <div class="bar-ruler" id="barRuler"></div>
-      <div class="tracks-container" id="tracksContainer">
-        <!-- Vertical playhead line — lives inside tracks for exact alignment -->
-        <div id="playheadLine" style="
-          position:absolute; top:0; bottom:0; width:2px;
-          background:var(--lime); z-index:10; left:0%;
-          display:none; pointer-events:none;
-          box-shadow:0 0 6px rgba(204,255,0,0.5);
-        "></div>
-      </div>
+      <div class="tracks-container" id="tracksContainer"></div>
     </div>
 
     <!-- Bottom tabbed panel -->
     <div class="bottom-panel">
       <div class="tab-bar">
         <button class="tab-btn active" onclick="switchTab('voice', this)">◉ Voice Log</button>
+        <button class="tab-btn" onclick="switchTab('seq', this)">▦ Sequencer</button>
         <button class="tab-btn" onclick="switchTab('code', this)">⌥ Code Output</button>
         <button class="tab-btn" onclick="switchTab('trace', this)">⟳ STE Trace</button>
         <button class="tab-btn" onclick="switchTab('memory', this)">◆ Plugin Memory</button>
+      </div>
+
+      <!-- Sequencer panel -->
+      <div class="panel-content" id="tab-seq">
+        <div class="seq-area">
+          <div class="seq-toolbar">
+            <button class="code-btn run" id="seqPlayBtn" onclick="togglePatternPlayback()">▶ PLAY PATTERN</button>
+            <button class="code-btn" onclick="quantizeAllToPattern()" title="Turn beatboxed/recorded hits into a 16-step pattern">⌗ QUANTIZE HITS</button>
+            <span style="font-family:'DM Mono';font-size:9px;color:#444;margin-left:10px;letter-spacing:1px;">
+              click cells to toggle · type "kick: 1 0 1 0..." in chat · beatbox + QUANTIZE
+            </span>
+          </div>
+          <div class="seq-grid" id="sequencerArea"></div>
+        </div>
       </div>
 
       <!-- Voice log -->
@@ -168,14 +181,18 @@
       <div class="panel-content" id="tab-code">
         <div class="code-area">
           <div class="code-editor-wrap">
-            <textarea class="code-editor" id="codeEditor" spellcheck="false">// Jarvis v0.6 — full API + plugin stubs
+            <textarea class="code-editor" id="codeEditor" spellcheck="false">// Jarvis v0.8.1 — full API + plugin stubs
 // Every voice/pad action is logged here as code
 
-// Example: effects
+// Example: effects (legacy setters — still work, but LLM uses pluginSetParam)
 // setEQ('kick', { highCut: 5000, lowShelf: 3 })
 // setReverb('snare', { wet: 0.3, roomSize: 0.7 })
 // setDistortion('kick', { amount: 0.4 })
 // setCompressor('snare', { attack: 5, ratio: 4 })
+
+// Example: plugin API (matches what the LLM emits)
+// pluginSetParam('kick', 'reverb', 'Mix', 25)
+// pluginSetParam('snare', 'compressor', 'Threshold', -18)
 
 // Example: controls
 // setBpm(140)
@@ -187,6 +204,7 @@
 </textarea>
             <div class="code-toolbar">
               <button class="code-btn run" onclick="runCode()">▶ RUN</button>
+              <button class="code-btn" id="liveCodeBtn" onclick="toggleLiveMode()" title="Run code as you type">○ LIVE</button>
               <button class="code-btn" onclick="clearCode()">CLEAR</button>
               <button class="code-btn" onclick="copyCode()">COPY</button>
               <span style="font-family:'DM Mono';font-size:9px;color:#333;margin-left:8px;letter-spacing:1px;">
@@ -230,10 +248,13 @@
   plugin-memory.js → depends on state, UI stubs
   plugins.js       → depends on state, plugin-memory
   audio.js         → depends on state, plugins (via toneNodes reference)
+  samples.js       → depends on state, audio
   api.js           → depends on state, audio, plugins
-  transport.js     → depends on state, audio, api
+  transport.js     → depends on state, audio, api, samples
+  sequencer.js     → depends on state, audio, transport
   ui.js            → depends on state, plugin-memory
-  llm.js           → depends on api, ui, plugin-memory, config
+  live-code.js     → depends on api (executeCode)
+  llm.js           → depends on api, ui, plugin-memory, config, sequencer
   main.js          → init — must be last
 -->
 <script src="state.js"></script>
@@ -241,9 +262,12 @@
 <script src="plugin-memory.js"></script>
 <script src="plugins.js"></script>
 <script src="audio.js"></script>
+<script src="samples.js"></script>
 <script src="api.js"></script>
 <script src="transport.js"></script>
+<script src="sequencer.js"></script>
 <script src="ui.js"></script>
+<script src="live-code.js"></script>
 <script src="llm.js"></script>
 <script src="main.js"></script>
 </body>

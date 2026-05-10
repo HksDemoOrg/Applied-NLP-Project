@@ -1,5 +1,14 @@
 // ─────────────────────────────────────────────
 // llm.js — command classifier + LLM routing (STE + subjective paths)
+//
+// v0.8.1 changes
+//   - Removed broken renderPatternAsHits (BPM-independent stepDur math —
+//     would have spread 16 steps across 16 seconds at 120 BPM = 8 bars).
+//     Sequencer covers this use case correctly. BAKE feature (Bug B
+//     phase 1) will replace it with BPM-aware logic when implemented.
+//   - Classifier disambiguates 'wet' / 'dry' which appeared in BOTH
+//     keyword lists. They now route functional when paired with a number
+//     ("set kick reverb wet to 25"), subjective otherwise ("make it wet").
 // ─────────────────────────────────────────────
 
 // ─────────────────────────────────────────────
@@ -49,6 +58,23 @@ function sendCmd() {
 }
 
 function routeCmd(cmd) {
+  // Fast-path: binary pattern entry. Skip the LLM entirely.
+  // Accepts:
+  //   "1 0 0 1 0 0 1 1 1 0 0 1 0 0 1 1"        (16 bits, applies to focused channel)
+  //   "kick 1 0 0 1 0 0 1 1 1 0 0 1 0 0 1 1"   (channel prefix)
+  //   "kick: 1 0 0 1 ..."                       (with colon)
+  //   "kick 1001 0010 1100 0011"                (compact 4-groups)
+  //   "kick 1001001011001100"                   (compact no spaces)
+  // Falls through to LLM if it doesn't parse.
+  const binaryResult = tryBinaryPattern(cmd);
+  if (binaryResult) {
+    setPatternForChannel(binaryResult.channel, binaryResult.steps);
+    addLog('JARVIS', `Pattern set on ${binaryResult.channel}: ${binaryResult.steps.join('')} — open the SEQUENCER tab and hit PLAY PATTERN`, null);
+    showToast(`${binaryResult.channel.toUpperCase()} pattern set`);
+    emitCode(`setPatternForChannel('${binaryResult.channel}', [${binaryResult.steps.join(',')}])`);
+    return;
+  }
+
   const path = classifyCommand(cmd);
   const thinkingEl = document.createElement('div');
   thinkingEl.className = 'log-entry';
@@ -64,6 +90,52 @@ function routeCmd(cmd) {
   const runner = path === 'functional' ? processFunctionalCmd : processSubjectiveCmd;
   runner(cmd).finally(() => document.getElementById('jarvis-thinking')?.remove());
 }
+
+// ─────────────────────────────────────────────
+// BINARY PATTERN PARSER
+// Recognizes 16-step binary patterns with optional channel prefix.
+// Returns { channel, steps } or null if not a pattern.
+// ─────────────────────────────────────────────
+function tryBinaryPattern(cmd) {
+  const lower = cmd.toLowerCase().trim();
+
+  // Try: "channel: 1 0 1 0..." or "channel 1010..."
+  let channel = null;
+  let rest = lower;
+  const channelMatch = lower.match(/^(kick|snare|hihat|hi-hat|hat|clap|cl)\s*[:,\-]?\s*(.+)$/);
+  if (channelMatch) {
+    const c = channelMatch[1];
+    channel = c === 'hi-hat' || c === 'hat' ? 'hihat' : c === 'cl' ? 'clap' : c;
+    rest = channelMatch[2];
+  }
+
+  // Strip everything but 0, 1, and whitespace
+  const cleaned = rest.replace(/[^01\s]/g, '').trim();
+  // Collapse to a digit sequence
+  const digits = cleaned.replace(/\s+/g, '');
+
+  // Must be exactly 16 binary digits
+  if (digits.length !== 16) return null;
+  if (!/^[01]{16}$/.test(digits)) return null;
+
+  // If no explicit channel, use focused channel; if focus is 'all', no target
+  if (!channel) {
+    if (focusMode === 'all') {
+      addLog('JARVIS', 'Pattern detected but no target — set focus to a channel first, or prefix with "kick:", "snare:", etc.', null);
+      return null;
+    }
+    channel = focusMode;
+  }
+  if (!TRACKS.includes(channel)) return null;
+
+  const steps = digits.split('').map(d => parseInt(d, 10));
+  return { channel, steps };
+}
+
+// (renderPatternAsHits removed in v0.8.1 — its TIMELINE_S/16 step duration
+// was BPM-independent, which made the timeline render wrong at any BPM ≠ 60.
+// Sequencer's pattern playback covers this use case. BAKE feature replacing
+// it is on the Bug B roadmap.)
 
 // ─────────────────────────────────────────────
 // COMMAND CLASSIFIER
@@ -90,21 +162,35 @@ const SUBJECTIVE_KEYWORDS = [
   'lo-fi','lofi','vintage','modern','analog','digital',
 ];
 
+// 'wet' and 'dry' appear in both lists. Treat them as functional when
+// paired with a number ("set kick reverb wet to 25"), subjective otherwise
+// ("make it wet"). The check below filters subjective matches by removing
+// these ambiguous tokens, so the routing logic can disambiguate.
+const AMBIGUOUS_KEYWORDS = ['wet', 'dry'];
+
 function classifyCommand(cmd) {
   const lower = cmd.toLowerCase().trim();
 
   const hasNumber = /\b\d+(\.\d+)?\b/.test(lower);
   const hasExplicitSet = /\b(set|change|adjust|turn|move|make it)\b.*\b(to|at|by)\b/.test(lower);
-  const hasSubjective = SUBJECTIVE_KEYWORDS.some(kw => lower.includes(kw));
+
+  const subjectiveMatches = SUBJECTIVE_KEYWORDS.filter(kw => lower.includes(kw));
   const hasFunctional = FUNCTIONAL_KEYWORDS.some(kw => {
     const re = new RegExp('\\b' + kw + '\\b', 'i');
     return re.test(lower);
   });
 
-  // Fast-path decisions
-  if (hasNumber && hasFunctional && !hasSubjective) return 'functional';
-  if (hasSubjective && !hasNumber && !hasFunctional) return 'subjective';
-  if (hasExplicitSet && hasFunctional && !hasSubjective) return 'functional';
+  // Subjective triggers OTHER than 'wet'/'dry' — these are unambiguous
+  // descriptor signals (punchier, darker, warmer, etc.).
+  const hasUnambiguousSubjective = subjectiveMatches.some(kw => !AMBIGUOUS_KEYWORDS.includes(kw));
+  const hasSubjective = subjectiveMatches.length > 0;
+
+  // Fast-path decisions. The `!hasUnambiguousSubjective` checks ignore
+  // wet/dry-only triggers so "set kick reverb wet to 25" routes functional
+  // instead of incorrectly burning an LLM round trip on the subjective path.
+  if (hasNumber && hasFunctional && !hasUnambiguousSubjective) return 'functional';
+  if (hasUnambiguousSubjective && !hasNumber && !hasFunctional) return 'subjective';
+  if (hasExplicitSet && hasFunctional && !hasUnambiguousSubjective) return 'functional';
 
   // Mixed / ambiguous → subjective (it now emits pluginSetParam too)
   if (hasSubjective) return 'subjective';
@@ -291,48 +377,11 @@ async function processFunctionalCmd(cmd) {
 }
 
 // ─────────────────────────────────────────────
-// SUBJECTIVE PATH — Logic-LM backend first, Gemini fallback
+// SUBJECTIVE PATH — now also goes through pluginSetParam
 // ─────────────────────────────────────────────
 async function processSubjectiveCmd(cmd) {
-  // Try Logic-LM backend if configured
-  if (typeof USE_LOCAL_BACKEND !== 'undefined' && USE_LOCAL_BACKEND) {
-    const state = getProjectState();
-    const trace = { cmd, attempts: [], startedAt: Date.now(), path: 'subjective-logic-lm' };
-    lastSteTrace = trace;
-    try {
-      const resp = await fetch(LOGIC_LM_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: cmd, state }),
-      });
-      const data = await resp.json();
-      const attemptRec = { n: data.attempt || 1, code: null, error: null, ok: false };
-      trace.attempts.push(attemptRec);
-      if (data.status === 'ok' && data.calls && data.calls.length > 0) {
-        const code = data.calls.join('\n');
-        attemptRec.code = code;
-        const result = executeCode(code);
-        if (result.ok) {
-          attemptRec.ok = true;
-          emitCode(`// ── Logic-LM: "${cmd}" ──\n${code}`);
-          addLog('JARVIS', `[Logic-LM] Executed`, data.calls[0]);
-          document.getElementById('jarvis-thinking')?.remove();
-          renderSteTrace();
-          return;
-        }
-        attemptRec.error = result.error;
-        addLog('JARVIS', `[Logic-LM] Execution failed, falling back to Gemini`, result.error);
-      } else {
-        attemptRec.error = data.message || 'No calls returned';
-        addLog('JARVIS', `[Logic-LM] Backend failed, falling back to Gemini`, attemptRec.error);
-      }
-    } catch (err) {
-      addLog('JARVIS', `[Logic-LM] Backend unreachable, falling back to Gemini`, err.message);
-    }
-    document.getElementById('jarvis-thinking')?.remove();
-  }
-
-  if (!geminiUrl()) {
+  const url = geminiUrl();
+  if (!url) {
     if (!ensureApiKey()) {
       addLog('JARVIS', 'No API key set. Click 🔑 KEY in the topbar.', null);
       return;

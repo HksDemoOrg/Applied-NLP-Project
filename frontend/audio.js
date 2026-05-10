@@ -1,73 +1,103 @@
 // ─────────────────────────────────────────────
 // audio.js — Tone.js synths, effects, mic, waveform, beat detection
+//
+// v0.8.1 chain fix
+// ─────────────
+// The full FX chain is now wired at synth init. Previously, compressor /
+// distortion / reverb were created but not connected — `connectHeavyFx`
+// would lazy-splice them in on legacy setter calls (setReverb / setComp /
+// setDist / setSat). But `pluginSetParam` (the path the LLM is told to
+// use) never called connectHeavyFx, so every LLM-issued reverb / comp /
+// dist / saturation command had been silently doing nothing since v0.7.
+//
+// Compressor defaults remain at -24/2 (Option B from handoff_2) so
+// single-param compressor commands stay meaningful. To revert to Option A
+// (transparent baseline, single-param comp commands appear silent), set
+// the constructor below to `{ threshold: 0, ratio: 1, ... }` and matching
+// constants in state.js (defaultChannel) and transport.js (clearSession).
+//
+// Tradeoff to be aware of: the always-on compressor adds ~6ms lookahead
+// latency uniformly to all four channels, and lightly compresses kick/
+// snare transients above -24 dBFS. Inter-channel timing is preserved.
 // ─────────────────────────────────────────────
 
 let kickSynth, snareSynth, hihatSynth, clapSynth;
 const toneNodes = {};
 
+// Serialize concurrent initSynths calls (e.g. main.js init racing with
+// a user dropping a sample before init completes). Without this, two
+// concurrent calls would each create a full set of synths and overwrite
+// kickSynth/etc., leaking the first set.
+let _initSynthsPromise = null;
+
 async function initSynths() {
   if (synthsReady) return;
-  await Tone.start();
+  if (_initSynthsPromise) return _initSynthsPromise;
+  _initSynthsPromise = (async () => {
+    // v0.8.2: Fire-and-forget instead of await.
+    // Chrome's autoplay policy blocks AudioContext.resume() before a user
+    // gesture, returning a Promise that NEVER resolves. Awaiting it here
+    // left _initSynthsPromise permanently pending. Synth nodes can be
+    // created while the context is suspended; it unlocks on the first
+    // user interaction via the explicit Tone.start() calls in
+    // toggleRecord / togglePlay / manualHit (transport.js v0.8.2).
+    Tone.start().catch(() => {});
 
-  function createFxChain(name, synth, initialVol) {
-    const eq = new Tone.EQ3({ low: 0, mid: 0, high: 0, lowFrequency: 400, highFrequency: 2500 });
-    const filter = new Tone.Filter({ frequency: 20000, type: 'lowpass' });
-    const compressor = new Tone.Compressor({ threshold: -24, ratio: 2, attack: 0.02, release: 0.25 });
-    const distortion = new Tone.Distortion({ distortion: 0, wet: 0 });
-    const reverb = new Tone.Freeverb({ roomSize: 0.5, dampening: 3000 });
-    reverb.wet.value = 0;
-    const gain = new Tone.Gain(volumeToGain(initialVol));
+    function createFxChain(name, synth, initialVol) {
+      const eq = new Tone.EQ3({ low: 0, mid: 0, high: 0, lowFrequency: 400, highFrequency: 2500 });
+      const filter = new Tone.Filter({ frequency: 20000, type: 'lowpass' });
+      const compressor = new Tone.Compressor({ threshold: -24, ratio: 2, attack: 0.02, release: 0.25 });
+      // v0.8.5: wet=1 by default. Tone.Distortion at distortion=0 with
+      // wet=1 is identity (the waveshaper curve is linear) — so this is
+      // audibly the same as wet=0 at startup, but means LLM commands like
+      // "make kick more distorted" that only touch the Drive parameter
+      // become audible without also having to set Mix. Reverb is left
+      // wet=0 because Tone.Freeverb with wet=1 is "100% wet, no dry,"
+      // which IS audibly different and not what users expect by default.
+      const distortion = new Tone.Distortion({ distortion: 0, wet: 1 });
+      const reverb = new Tone.Freeverb({ roomSize: 0.5, dampening: 3000 });
+      reverb.wet.value = 0;
+      const gain = new Tone.Gain(volumeToGain(initialVol));
 
-    // Lightweight chain — compressor, distortion, reverb bypassed until used,
-    // prevents audio dropouts from processing 6 nodes of silence per channel.
-    synth.chain(eq, filter, gain, Tone.Destination);
+      // Full chain wired at init — no more lazy connectHeavyFx splicing.
+      synth.chain(eq, filter, compressor, distortion, reverb, gain, Tone.Destination);
 
-    toneNodes[name] = {
-      synth, eq, filter, compressor, distortion, reverb, gain,
-      _heavyConnected: false
-    };
-  }
+      toneNodes[name] = { synth, eq, filter, compressor, distortion, reverb, gain };
+    }
 
-  kickSynth = new Tone.MembraneSynth({
-    pitchDecay: 0.07, octaves: 6,
-    envelope: { attack:0.001, decay:0.28, sustain:0, release:0.1 }
-  });
-  createFxChain('kick', kickSynth, CHANNEL_INIT_VOLS.kick);
+    kickSynth = new Tone.MembraneSynth({
+      pitchDecay: 0.07, octaves: 6,
+      envelope: { attack:0.001, decay:0.28, sustain:0, release:0.1 }
+    });
+    createFxChain('kick', kickSynth, CHANNEL_INIT_VOLS.kick);
 
-  snareSynth = new Tone.NoiseSynth({
-    noise: { type:'white' },
-    envelope: { attack:0.001, decay:0.13, sustain:0, release:0.05 }
-  });
-  createFxChain('snare', snareSynth, CHANNEL_INIT_VOLS.snare);
+    snareSynth = new Tone.NoiseSynth({
+      noise: { type:'white' },
+      envelope: { attack:0.001, decay:0.13, sustain:0, release:0.05 }
+    });
+    createFxChain('snare', snareSynth, CHANNEL_INIT_VOLS.snare);
 
-  hihatSynth = new Tone.MetalSynth({
-    frequency:400, harmonicity:5.1, modulationIndex:32,
-    resonance:4000, octaves:1.5,
-    envelope: { attack:0.001, decay:0.035, release:0.01 }
-  });
-  createFxChain('hihat', hihatSynth, CHANNEL_INIT_VOLS.hihat);
+    hihatSynth = new Tone.MetalSynth({
+      frequency:400, harmonicity:5.1, modulationIndex:32,
+      resonance:4000, octaves:1.5,
+      envelope: { attack:0.001, decay:0.035, release:0.01 }
+    });
+    createFxChain('hihat', hihatSynth, CHANNEL_INIT_VOLS.hihat);
 
-  clapSynth = new Tone.NoiseSynth({
-    noise: { type:'pink' },
-    envelope: { attack:0.001, decay:0.09, sustain:0, release:0.04 }
-  });
-  createFxChain('clap', clapSynth, CHANNEL_INIT_VOLS.clap);
+    clapSynth = new Tone.NoiseSynth({
+      noise: { type:'pink' },
+      envelope: { attack:0.001, decay:0.09, sustain:0, release:0.04 }
+    });
+    createFxChain('clap', clapSynth, CHANNEL_INIT_VOLS.clap);
 
-  synthsReady = true;
-  initPlugins();
+    synthsReady = true;
+    initPlugins();
+  })();
+  return _initSynthsPromise;
 }
 
-// Splice compressor+distortion+reverb into chain when first needed
-function connectHeavyFx(name) {
-  const n = toneNodes[name];
-  if (!n || n._heavyConnected) return;
-  n.filter.disconnect();
-  n.filter.connect(n.compressor);
-  n.compressor.connect(n.distortion);
-  n.distortion.connect(n.reverb);
-  n.reverb.connect(n.gain);
-  n._heavyConnected = true;
-}
+// `connectHeavyFx` removed — chain is fully wired at init.
+// Callers in api.js have been updated to no longer reference it.
 
 function triggerDrum(type, fromDetection = false) {
   if (!synthsReady || muted[type]) return;
@@ -75,11 +105,17 @@ function triggerDrum(type, fromDetection = false) {
   // In focused mode, only allow the focused instrument to trigger
   if (fromDetection && focusMode !== 'all' && focusMode !== type) return;
 
-  switch(type) {
-    case 'kick':  kickSynth.triggerAttackRelease('C1', '8n'); break;
-    case 'snare': snareSynth.triggerAttackRelease('16n'); break;
-    case 'hihat': hihatSynth.triggerAttackRelease('32n'); break;
-    case 'clap':  clapSynth.triggerAttackRelease('16n'); break;
+  // If a sample is loaded for this channel, play it instead of the synth.
+  // triggerChannel returns true if it played; false means fall through to synth.
+  const playedSample = (typeof triggerChannel === 'function') && triggerChannel(type);
+
+  if (!playedSample) {
+    switch(type) {
+      case 'kick':  kickSynth.triggerAttackRelease('C1', '8n'); break;
+      case 'snare': snareSynth.triggerAttackRelease('16n'); break;
+      case 'hihat': hihatSynth.triggerAttackRelease('32n'); break;
+      case 'clap':  clapSynth.triggerAttackRelease('16n'); break;
+    }
   }
 
   const pad = document.getElementById('pad' + type[0].toUpperCase() + type.slice(1));
@@ -90,15 +126,24 @@ function triggerDrum(type, fromDetection = false) {
     if (pill) { pill.classList.add('active'); setTimeout(() => pill.classList.remove('active'), 150); }
   }
 
-  if (isRecording && recordStart) {
+  if (isRecording && recordStart && !recordingPaused) {
+    // v0.8.6: when overdubbing during playback, capture position from
+    // ticks-at-reference-BPM-120 instead of Transport.seconds (wall-clock).
+    // Otherwise a hit punched at "wall-second 1.2 of a BPM-200 loop" would
+    // be stored as t=1.2, but the user's musical intent was "musical-second
+    // 2 of the loop" (since BPM 200 advances ticks 1.67x faster than 120).
+    // Storing musical-position keeps the hit at the same spot on the
+    // timeline at any playback BPM.
     const t = isPlaying
-      ? Tone.Transport.seconds % Tone.Transport.loopEnd
+      ? (Tone.Transport.ticks / (Tone.Transport.PPQ * 120 / 60)) % TIMELINE_S
       : (Date.now() - recordStart) / 1000;
     hitLog[type].push(t);
     renderHitMarker(type, t);
 
     if (isPlaying) {
-      Tone.Transport.cancel();
+      // scheduleAllHits self-clears via clearScheduledHits — no longer
+      // calls Tone.Transport.cancel() which would have killed any active
+      // pattern Sequence too.
       scheduleAllHits();
     }
   }
@@ -174,6 +219,9 @@ function startWaveform() {
 
 // ─────────────────────────────────────────────
 // BEAT DETECTION — onset-based, per focus mode
+// (Bug C work — AGC constraints, lifted prevOverallEnergy, band recalibration,
+//  and per-band level meter — is NOT in this patch. Tracked as Priority 1
+//  in STATE.md.)
 // ─────────────────────────────────────────────
 const prevEnergy = { kick:0, snare:0, hihat:0, clap:0 };
 
@@ -218,6 +266,11 @@ function startDetection() {
       clearInterval(detectIntervalId); detectIntervalId = null; return;
     }
     if (!isRecording) return;
+    // v0.8.5: skip detection while paused. Without this, the mic stream stays
+    // open after stopPlayback and any environmental noise (keyboard, breath,
+    // chair creak) crossing the per-band threshold triggers triggerDrum,
+    // which audibly fires the synth and drops a stray marker into hitLog.
+    if (recordingPaused) return;
 
     localAnalyser.getFloatFrequencyData(freqBuf);
     const now = Date.now();

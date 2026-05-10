@@ -1,0 +1,3943 @@
+This file is a merged representation of the entire codebase, combined into a single document by Repomix.
+
+<file_summary>
+This section contains a summary of this file.
+
+<purpose>
+This file contains a packed representation of the entire repository's contents.
+It is designed to be easily consumable by AI systems for analysis, code review,
+or other automated processes.
+</purpose>
+
+<file_format>
+The content is organized as follows:
+1. This summary section
+2. Repository information
+3. Directory structure
+4. Repository files (if enabled)
+5. Multiple file entries, each consisting of:
+  - File path as an attribute
+  - Full contents of the file
+</file_format>
+
+<usage_guidelines>
+- This file should be treated as read-only. Any changes should be made to the
+  original repository files, not this packed version.
+- When processing this file, use the file path to distinguish
+  between different files in the repository.
+- Be aware that this file may contain sensitive information. Handle it with
+  the same level of security as you would the original repository.
+</usage_guidelines>
+
+<notes>
+- Some files may have been excluded based on .gitignore rules and Repomix's configuration
+- Binary files are not included in this packed representation. Please refer to the Repository Structure section for a complete list of file paths, including binary files
+- Files matching patterns in .gitignore are excluded
+- Files matching default ignore patterns are excluded
+- Files are sorted by Git change count (files with more changes are at the bottom)
+</notes>
+
+</file_summary>
+
+<directory_structure>
+api.js
+audio.js
+CHANGELOG.md
+config.js
+index.html
+live-code.js
+llm.js
+main.js
+PATCH_NOTES.md
+plugin-memory.js
+plugins.js
+samples.js
+sequencer.js
+state.js
+styles.css
+transport.js
+ui.js
+</directory_structure>
+
+<files>
+This section contains the contents of the repository's files.
+
+<file path="api.js">
+// ─────────────────────────────────────────────
+// api.js — high-level Jarvis effect API (setEQ, setReverb, etc.)
+// Used by the manual code editor and kept available for back-compat.
+// The LLM paths now prefer pluginSetParam (see llm.js).
+//
+// v0.8.1 changes
+//   - Removed connectHeavyFx() calls (function no longer exists; chain is
+//     fully wired at synth init in audio.js).
+//   - buildApi: setBpm, toggleMute, adjustVol are now wrapped with
+//     codeLog so LLM-issued versions show ✓ in the code-output panel.
+//
+// State-drift caveat (NOT fixed in this patch)
+//   setEQ / setReverb / setCompressor / setDistortion / setSaturation
+//   write to Tone nodes (and to projectState.channels[ch].*) using a
+//   different parameter space than the AbletonEQ8 / ValhallaRoom /
+//   FabFilterProC / Decapitator plugin classes. Both write to the same
+//   Tone nodes. Mixing legacy setters with pluginSetParam in the same
+//   session produces silently-divergent state between projectState
+//   channel fields and the plugin instances' _values. The LLM is told to
+//   use pluginSetParam exclusively (llm.js system prompt) so this is
+//   latent in the LLM path; the manual code editor / sliders can still
+//   trigger it. Long-term fix is to deprecate the legacy setters or have
+//   them route through pluginSetParam.
+// ─────────────────────────────────────────────
+
+function setEQ(channel, params) {
+  if (!projectState.channels[channel]) { addLog('JARVIS', `Unknown channel: ${channel}`, null); return; }
+  const eq = projectState.channels[channel].eq;
+  const node = toneNodes[channel];
+  if (!node) return;
+
+  if (params.highCut !== undefined) {
+    eq.highCut = clamp(params.highCut, 1000, 20000);
+    node.filter.frequency.value = eq.highCut;
+  }
+  if (params.lowShelf !== undefined) {
+    eq.lowShelf = clamp(params.lowShelf, -12, 12);
+    node.eq.low.value = eq.lowShelf;
+  }
+  if (params.midFreq !== undefined) {
+    eq.midFreq = clamp(params.midFreq, 200, 8000);
+    node.eq.lowFrequency.value = Math.min(eq.midFreq * 0.5, 400);
+    node.eq.highFrequency.value = Math.max(eq.midFreq * 1.5, 2500);
+  }
+  if (params.midGain !== undefined) {
+    eq.midGain = clamp(params.midGain, -12, 12);
+    node.eq.mid.value = eq.midGain;
+  }
+
+  emitCode(`setEQ('${channel}', ${JSON.stringify(params)})`);
+}
+
+function setCompressor(channel, params) {
+  if (!projectState.channels[channel]) { addLog('JARVIS', `Unknown channel: ${channel}`, null); return; }
+  const comp = projectState.channels[channel].compressor;
+  const node = toneNodes[channel]?.compressor;
+  if (!node) return;
+
+  if (params.attack !== undefined)    { comp.attack    = clamp(params.attack, 1, 100);    node.attack.value    = comp.attack / 1000; }
+  if (params.release !== undefined)   { comp.release   = clamp(params.release, 50, 500);   node.release.value   = comp.release / 1000; }
+  if (params.ratio !== undefined)     { comp.ratio     = clamp(params.ratio, 1, 20);       node.ratio.value     = comp.ratio; }
+  if (params.threshold !== undefined) { comp.threshold  = clamp(params.threshold, -60, 0);  node.threshold.value = comp.threshold; }
+
+  emitCode(`setCompressor('${channel}', ${JSON.stringify(params)})`);
+}
+
+function setReverb(channel, params) {
+  if (!projectState.channels[channel]) { addLog('JARVIS', `Unknown channel: ${channel}`, null); return; }
+  const rev = projectState.channels[channel].reverb;
+  const node = toneNodes[channel]?.reverb;
+  if (!node) return;
+
+  if (params.wet !== undefined)      { rev.wet = clamp(params.wet, 0, 1);            node.wet.value = rev.wet; }
+  if (params.roomSize !== undefined) { rev.roomSize = clamp(params.roomSize, 0, 1);  node.roomSize.value = rev.roomSize; }
+
+  emitCode(`setReverb('${channel}', ${JSON.stringify(params)})`);
+}
+
+function setDistortion(channel, params) {
+  if (!projectState.channels[channel]) { addLog('JARVIS', `Unknown channel: ${channel}`, null); return; }
+  const dist = projectState.channels[channel].distortion;
+  const node = toneNodes[channel]?.distortion;
+  if (!node) return;
+
+  if (params.amount !== undefined) {
+    dist.amount = clamp(params.amount, 0, 1);
+    node.distortion = dist.amount;
+    node.wet.value = dist.amount > 0 ? 1 : 0;
+  }
+  if (params.type !== undefined) {
+    dist.type = params.type;
+  }
+
+  emitCode(`setDistortion('${channel}', ${JSON.stringify(params)})`);
+}
+
+function setSaturation(channel, amount) {
+  if (!projectState.channels[channel]) { addLog('JARVIS', `Unknown channel: ${channel}`, null); return; }
+  amount = clamp(amount, 0, 1);
+  projectState.channels[channel].saturation.amount = amount;
+  const node = toneNodes[channel]?.distortion;
+  if (node) {
+    const totalDist = projectState.channels[channel].distortion.amount + (amount * 0.3);
+    node.distortion = Math.min(totalDist, 1);
+    node.wet.value = totalDist > 0 ? 1 : 0;
+  }
+  emitCode(`setSaturation('${channel}', ${amount})`);
+}
+
+function setNoise(channel, amount) {
+  if (!projectState.channels[channel]) { addLog('JARVIS', `Unknown channel: ${channel}`, null); return; }
+  amount = clamp(amount, 0, 1);
+  projectState.channels[channel].noise.amount = amount;
+  emitCode(`setNoise('${channel}', ${amount}) // state only, audio pending`);
+}
+
+function setVelocity(channel, velocity) {
+  if (!projectState.channels[channel]) { addLog('JARVIS', `Unknown channel: ${channel}`, null); return; }
+  velocity = clamp(velocity, 0, 1);
+  projectState.channels[channel].velocity = velocity;
+  emitCode(`setVelocity('${channel}', ${velocity})`);
+}
+
+function setSwing(channel, amount) {
+  if (!projectState.channels[channel]) { addLog('JARVIS', `Unknown channel: ${channel}`, null); return; }
+  amount = clamp(amount, 0, 1);
+  projectState.channels[channel].swing = amount;
+  Tone.Transport.swing = amount;
+  emitCode(`setSwing('${channel}', ${amount})`);
+}
+
+function setPattern(channel, steps) {
+  if (!projectState.channels[channel]) { addLog('JARVIS', `Unknown channel: ${channel}`, null); return; }
+  if (!Array.isArray(steps) || steps.length !== 16) { addLog('JARVIS', 'Pattern must be array of 16 values.', null); return; }
+  projectState.channels[channel].pattern = steps.map(s => s ? 1 : 0);
+  // Update the sequencer grid if it's been rendered
+  if (typeof renderSequencerRow === 'function') renderSequencerRow(channel);
+  emitCode(`setPattern('${channel}', [${steps.join(',')}])`);
+}
+
+function solo(channel) {
+  if (!projectState.channels[channel]) { addLog('JARVIS', `Unknown channel: ${channel}`, null); return; }
+  const ch = projectState.channels[channel];
+  ch.solo = !ch.solo;
+
+  const anySoloed = Object.values(projectState.channels).some(c => c.solo);
+  Object.entries(projectState.channels).forEach(([name, c]) => {
+    if (toneNodes[name] && synthsReady) {
+      if (anySoloed) {
+        toneNodes[name].gain.gain.value = c.solo ? volumeToGain(c.volume) : 0;
+      } else {
+        toneNodes[name].gain.gain.value = c.mute ? 0 : volumeToGain(c.volume);
+      }
+    }
+  });
+  addLog('JARVIS', `${channel} ${ch.solo ? 'soloed' : 'unsoloed'}.`, null);
+  emitCode(`solo('${channel}')`);
+}
+
+function adjustVol(target, delta) {
+  const types = target === 'all' ? TRACKS : [target];
+  types.forEach(t => {
+    const newVol = clamp(projectState.channels[t].volume + delta, 0, 100);
+    setVol(t, newVol);
+  });
+}
+
+function getProjectState() {
+  if (projectState.plugins) {
+    TRACKS.forEach(ch => {
+      if (plugins[ch]) {
+        projectState.plugins[ch] = {
+          reverb:     plugins[ch].reverb.getParams(),
+          compressor: plugins[ch].compressor.getParams(),
+          saturation: plugins[ch].saturation.getParams(),
+          eq:         plugins[ch].eq.getParams(),
+        };
+      }
+    });
+  }
+  const copy = JSON.parse(JSON.stringify(projectState));
+  copy.hitLog = JSON.parse(JSON.stringify(hitLog));
+  addLog('JARVIS', 'Project state snapshot taken.', null);
+  emitCode(`// getProjectState() →\n// ${JSON.stringify(copy, null, 2).split('\n').join('\n// ')}`);
+  return copy;
+}
+
+// ─────────────────────────────────────────────
+// SHARED CODE EXECUTION SANDBOX
+// Used by runCode() (manual editor) and both LLM paths (processFunctionalCmd, processSubjectiveCmd)
+// ─────────────────────────────────────────────
+function buildApi() {
+  return {
+    setBpm:          (v)     => { setBpm(v);          codeLog('ok', `// setBpm(${v}) ✓`); },
+    setVol:          (ch, v) => { setVol(ch, v);          codeLog('ok', `// setVol('${ch}', ${v}) ✓`); },
+    toggleMute:      (ch)    => { toggleMute(ch);         codeLog('ok', `// toggleMute('${ch}') ✓`); },
+    solo,
+    setEQ:           (ch, p) => { setEQ(ch, p);           codeLog('ok', `// setEQ('${ch}', ...) ✓`); },
+    setCompressor:   (ch, p) => { setCompressor(ch, p);   codeLog('ok', `// setCompressor('${ch}', ...) ✓`); },
+    setReverb:       (ch, p) => { setReverb(ch, p);       codeLog('ok', `// setReverb('${ch}', ...) ✓`); },
+    setDistortion:   (ch, p) => { setDistortion(ch, p);   codeLog('ok', `// setDistortion('${ch}', ...) ✓`); },
+    setSaturation:   (ch, a) => { setSaturation(ch, a);   codeLog('ok', `// setSaturation('${ch}', ${a}) ✓`); },
+    setNoise:        (ch, a) => { setNoise(ch, a);        codeLog('ok', `// setNoise('${ch}', ${a}) ✓`); },
+    setVelocity:     (ch, v) => { setVelocity(ch, v);     codeLog('ok', `// setVelocity('${ch}', ${v}) ✓`); },
+    setSwing:        (ch, a) => { setSwing(ch, a);        codeLog('ok', `// setSwing('${ch}', ${a}) ✓`); },
+    setPattern:      (ch, s) => { setPattern(ch, s);      codeLog('ok', `// setPattern('${ch}', [...]) ✓`); },
+    clearAll:        () => { clearSession();               codeLog('ok', '// clearAll() ✓'); },
+    getProjectState: () => { const s = getProjectState(); codeLog('ok', '// getProjectState() ✓'); return s; },
+    setFocus:        (m) => { setFocus(m);                codeLog('ok', `// setFocus('${m}') ✓`); },
+    adjustVol:       (ch, d) => { adjustVol(ch, d);       codeLog('ok', `// adjustVol('${ch}', ${d}) ✓`); },
+    pluginSetParam: (ch, plugin, param, val) => {
+      const r = pluginSetParam(ch, plugin, param, val);
+      codeLog('ok', `// pluginSetParam('${ch}', '${plugin}', '${param}', ${JSON.stringify(val)}) ✓`);
+      return r;
+    },
+    pluginGetParams: (ch, plugin) => {
+      const r = pluginGetParams(ch, plugin);
+      codeLog('ok', `// pluginGetParams('${ch}', '${plugin}') ✓`);
+      return r;
+    },
+    log: (msg) => codeLog('info', `// ${msg}`),
+  };
+}
+
+function executeCode(codeString) {
+  try {
+    const api = buildApi();
+    const fn = new Function(...Object.keys(api), codeString);
+    fn(...Object.values(api));
+    return { ok: true };
+  } catch(err) {
+    codeLog('err', `// Error: ${err.message}`);
+    return { ok: false, error: err.message };
+  }
+}
+
+// Manual code panel runner
+function runCode() {
+  const code = document.getElementById('codeEditor').value;
+  codeLog('info', '// Running...');
+  const result = executeCode(code);
+  if (result.ok) codeLog('ok', '// Done');
+}
+
+function clearCode() {
+  document.getElementById('codeEditor').value = '// Code cleared\n';
+  document.getElementById('codeOutput').innerHTML = '<div class="code-out-line info">// Output</div>';
+}
+
+function copyCode() {
+  navigator.clipboard.writeText(document.getElementById('codeEditor').value);
+  showToast('Code copied');
+}
+</file>
+
+<file path="audio.js">
+// ─────────────────────────────────────────────
+// audio.js — Tone.js synths, effects, mic, waveform, beat detection
+//
+// v0.8.1 chain fix
+// ─────────────
+// The full FX chain is now wired at synth init. Previously, compressor /
+// distortion / reverb were created but not connected — `connectHeavyFx`
+// would lazy-splice them in on legacy setter calls (setReverb / setComp /
+// setDist / setSat). But `pluginSetParam` (the path the LLM is told to
+// use) never called connectHeavyFx, so every LLM-issued reverb / comp /
+// dist / saturation command had been silently doing nothing since v0.7.
+//
+// Compressor defaults remain at -24/2 (Option B from handoff_2) so
+// single-param compressor commands stay meaningful. To revert to Option A
+// (transparent baseline, single-param comp commands appear silent), set
+// the constructor below to `{ threshold: 0, ratio: 1, ... }` and matching
+// constants in state.js (defaultChannel) and transport.js (clearSession).
+//
+// Tradeoff to be aware of: the always-on compressor adds ~6ms lookahead
+// latency uniformly to all four channels, and lightly compresses kick/
+// snare transients above -24 dBFS. Inter-channel timing is preserved.
+// ─────────────────────────────────────────────
+
+let kickSynth, snareSynth, hihatSynth, clapSynth;
+const toneNodes = {};
+
+// Serialize concurrent initSynths calls (e.g. main.js init racing with
+// a user dropping a sample before init completes). Without this, two
+// concurrent calls would each create a full set of synths and overwrite
+// kickSynth/etc., leaking the first set.
+let _initSynthsPromise = null;
+
+async function initSynths() {
+  if (synthsReady) return;
+  if (_initSynthsPromise) return _initSynthsPromise;
+  _initSynthsPromise = (async () => {
+    // v0.8.2: Fire-and-forget instead of await.
+    // Chrome's autoplay policy blocks AudioContext.resume() before a user
+    // gesture, returning a Promise that NEVER resolves. Awaiting it here
+    // left _initSynthsPromise permanently pending. Synth nodes can be
+    // created while the context is suspended; it unlocks on the first
+    // user interaction via the explicit Tone.start() calls in
+    // toggleRecord / togglePlay / manualHit (transport.js v0.8.2).
+    Tone.start().catch(() => {});
+
+    function createFxChain(name, synth, initialVol) {
+      const eq = new Tone.EQ3({ low: 0, mid: 0, high: 0, lowFrequency: 400, highFrequency: 2500 });
+      const filter = new Tone.Filter({ frequency: 20000, type: 'lowpass' });
+      const compressor = new Tone.Compressor({ threshold: -24, ratio: 2, attack: 0.02, release: 0.25 });
+      // v0.8.5: wet=1 by default. Tone.Distortion at distortion=0 with
+      // wet=1 is identity (the waveshaper curve is linear) — so this is
+      // audibly the same as wet=0 at startup, but means LLM commands like
+      // "make kick more distorted" that only touch the Drive parameter
+      // become audible without also having to set Mix. Reverb is left
+      // wet=0 because Tone.Freeverb with wet=1 is "100% wet, no dry,"
+      // which IS audibly different and not what users expect by default.
+      const distortion = new Tone.Distortion({ distortion: 0, wet: 1 });
+      const reverb = new Tone.Freeverb({ roomSize: 0.5, dampening: 3000 });
+      reverb.wet.value = 0;
+      const gain = new Tone.Gain(volumeToGain(initialVol));
+
+      // Full chain wired at init — no more lazy connectHeavyFx splicing.
+      synth.chain(eq, filter, compressor, distortion, reverb, gain, Tone.Destination);
+
+      toneNodes[name] = { synth, eq, filter, compressor, distortion, reverb, gain };
+    }
+
+    kickSynth = new Tone.MembraneSynth({
+      pitchDecay: 0.07, octaves: 6,
+      envelope: { attack:0.001, decay:0.28, sustain:0, release:0.1 }
+    });
+    createFxChain('kick', kickSynth, CHANNEL_INIT_VOLS.kick);
+
+    snareSynth = new Tone.NoiseSynth({
+      noise: { type:'white' },
+      envelope: { attack:0.001, decay:0.13, sustain:0, release:0.05 }
+    });
+    createFxChain('snare', snareSynth, CHANNEL_INIT_VOLS.snare);
+
+    hihatSynth = new Tone.MetalSynth({
+      frequency:400, harmonicity:5.1, modulationIndex:32,
+      resonance:4000, octaves:1.5,
+      envelope: { attack:0.001, decay:0.035, release:0.01 }
+    });
+    createFxChain('hihat', hihatSynth, CHANNEL_INIT_VOLS.hihat);
+
+    clapSynth = new Tone.NoiseSynth({
+      noise: { type:'pink' },
+      envelope: { attack:0.001, decay:0.09, sustain:0, release:0.04 }
+    });
+    createFxChain('clap', clapSynth, CHANNEL_INIT_VOLS.clap);
+
+    synthsReady = true;
+    initPlugins();
+  })();
+  return _initSynthsPromise;
+}
+
+// `connectHeavyFx` removed — chain is fully wired at init.
+// Callers in api.js have been updated to no longer reference it.
+
+function triggerDrum(type, fromDetection = false) {
+  if (!synthsReady || muted[type]) return;
+
+  // In focused mode, only allow the focused instrument to trigger
+  if (fromDetection && focusMode !== 'all' && focusMode !== type) return;
+
+  // If a sample is loaded for this channel, play it instead of the synth.
+  // triggerChannel returns true if it played; false means fall through to synth.
+  const playedSample = (typeof triggerChannel === 'function') && triggerChannel(type);
+
+  if (!playedSample) {
+    switch(type) {
+      case 'kick':  kickSynth.triggerAttackRelease('C1', '8n'); break;
+      case 'snare': snareSynth.triggerAttackRelease('16n'); break;
+      case 'hihat': hihatSynth.triggerAttackRelease('32n'); break;
+      case 'clap':  clapSynth.triggerAttackRelease('16n'); break;
+    }
+  }
+
+  const pad = document.getElementById('pad' + type[0].toUpperCase() + type.slice(1));
+  if (pad) { pad.classList.add('hit'); setTimeout(() => pad.classList.remove('hit'), 80); }
+
+  if (!fromDetection || focusMode === 'all' || focusMode === type) {
+    const pill = document.getElementById('det' + type[0].toUpperCase() + type.slice(1));
+    if (pill) { pill.classList.add('active'); setTimeout(() => pill.classList.remove('active'), 150); }
+  }
+
+  if (isRecording && recordStart && !recordingPaused) {
+    const t = isPlaying
+      ? Tone.Transport.seconds % Tone.Transport.loopEnd
+      : (Date.now() - recordStart) / 1000;
+    hitLog[type].push(t);
+    renderHitMarker(type, t);
+
+    if (isPlaying) {
+      // scheduleAllHits self-clears via clearScheduledHits — no longer
+      // calls Tone.Transport.cancel() which would have killed any active
+      // pattern Sequence too.
+      scheduleAllHits();
+    }
+  }
+}
+
+// ─────────────────────────────────────────────
+// MIC
+// ─────────────────────────────────────────────
+async function startMic() {
+  if (audioCtx) {
+    try { audioCtx.close(); } catch(e) {}
+    audioCtx = null; analyser = null;
+  }
+
+  try {
+    micStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+    audioCtx  = new (window.AudioContext || window.webkitAudioContext)();
+    const source = audioCtx.createMediaStreamSource(micStream);
+
+    analyser = audioCtx.createAnalyser();
+    analyser.fftSize = 2048;
+    analyser.smoothingTimeConstant = 0.4;
+    source.connect(analyser);
+
+    startWaveform();
+    startDetection();
+    return true;
+  } catch(err) {
+    codeLog('err', `// Mic error: ${err.message}`);
+    addLog('JARVIS', 'Mic access denied. Use the drum pads to test sounds.', null);
+    return false;
+  }
+}
+
+function stopMic() {
+  if (animFrameId) { cancelAnimationFrame(animFrameId); animFrameId = null; }
+  if (detectIntervalId) { clearInterval(detectIntervalId); detectIntervalId = null; }
+  if (micStream) { micStream.getTracks().forEach(t => t.stop()); micStream = null; }
+  if (audioCtx) { try { audioCtx.close(); } catch(e){} audioCtx = null; }
+  analyser = null;
+}
+
+// ─────────────────────────────────────────────
+// WAVEFORM
+// ─────────────────────────────────────────────
+function startWaveform() {
+  const canvas = document.getElementById('waveCanvas');
+  const ctx = canvas.getContext('2d');
+
+  function draw() {
+    animFrameId = requestAnimationFrame(draw);
+    canvas.width  = canvas.offsetWidth;
+    canvas.height = canvas.offsetHeight;
+    if (!analyser) return;
+
+    const buf = new Uint8Array(analyser.frequencyBinCount);
+    analyser.getByteTimeDomainData(buf);
+
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.strokeStyle = isRecording ? '#FF444488' : '#CCFF0044';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+
+    const sw = canvas.width / buf.length;
+    for (let i = 0; i < buf.length; i++) {
+      const y = (buf[i] / 128.0) * canvas.height / 2;
+      i === 0 ? ctx.moveTo(0, y) : ctx.lineTo(i * sw, y);
+    }
+    ctx.stroke();
+  }
+  draw();
+}
+
+// ─────────────────────────────────────────────
+// BEAT DETECTION — onset-based, per focus mode
+// (Bug C work — AGC constraints, lifted prevOverallEnergy, band recalibration,
+//  and per-band level meter — is NOT in this patch. Tracked as Priority 1
+//  in STATE.md.)
+// ─────────────────────────────────────────────
+const prevEnergy = { kick:0, snare:0, hihat:0, clap:0 };
+
+function startDetection() {
+  if (detectIntervalId) { clearInterval(detectIntervalId); detectIntervalId = null; }
+  if (!analyser) return;
+
+  const localAnalyser = analyser;
+  const localCtx = audioCtx;
+  const bufLen = localAnalyser.frequencyBinCount;
+  const sampleRate = localCtx.sampleRate;
+  const freqBuf = new Float32Array(bufLen);
+
+  Object.keys(prevEnergy).forEach(k => prevEnergy[k] = 0);
+  let prevOverallEnergy = 0;
+  let inOnset = false;
+  let onsetSilenceCounter = 0;
+
+  function getOverallEnergy() {
+    let sum = 0;
+    for (let i = 0; i < bufLen; i++) {
+      const lin = Math.pow(10, freqBuf[i] / 20);
+      sum += lin * lin;
+    }
+    return Math.sqrt(sum / bufLen);
+  }
+
+  function getBandEnergy(lowHz, highHz) {
+    const lo = Math.floor(lowHz / (sampleRate / 2) * bufLen);
+    const hi = Math.ceil(highHz / (sampleRate / 2) * bufLen);
+    let sum = 0, count = 0;
+    for (let i = lo; i <= hi && i < bufLen; i++) {
+      const lin = Math.pow(10, freqBuf[i] / 20);
+      sum += lin * lin;
+      count++;
+    }
+    return count > 0 ? Math.sqrt(sum / count) : 0;
+  }
+
+  detectIntervalId = setInterval(() => {
+    if (!localAnalyser || localAnalyser !== analyser) {
+      clearInterval(detectIntervalId); detectIntervalId = null; return;
+    }
+    if (!isRecording) return;
+    // v0.8.5: skip detection while paused. Without this, the mic stream stays
+    // open after stopPlayback and any environmental noise (keyboard, breath,
+    // chair creak) crossing the per-band threshold triggers triggerDrum,
+    // which audibly fires the synth and drops a stray marker into hitLog.
+    if (recordingPaused) return;
+
+    localAnalyser.getFloatFrequencyData(freqBuf);
+    const now = Date.now();
+    const sf = sensitivity / 5.0;
+
+    if (focusMode === 'all') {
+      // ALL MODE: frequency band classification
+      const BASE_THRESH = { kick:0.018, snare:0.012, hihat:0.004, clap:0.010 };
+      for (const type of TRACKS) {
+        const energy = getBandEnergy(BANDS[type].low, BANDS[type].high);
+        const threshold = BASE_THRESH[type] / sf;
+        const delta = energy - prevEnergy[type];
+        const cooldownOk = (now - lastHit[type]) > COOLDOWN[type];
+        if (delta > threshold * 0.5 && energy > threshold && cooldownOk) {
+          lastHit[type] = now;
+          triggerDrum(type, true);
+        }
+        prevEnergy[type] = energy * 0.6 + prevEnergy[type] * 0.4;
+      }
+    } else {
+      // FOCUSED MODE: onset detection only
+      const overall = getOverallEnergy();
+      const ONSET_THRESH = 0.025 / sf;
+      const DELTA_THRESH = 0.015 / sf;
+      const delta = overall - prevOverallEnergy;
+      const cooldownOk = (now - lastHit[focusMode]) > COOLDOWN[focusMode];
+
+      if (!inOnset && delta > DELTA_THRESH && overall > ONSET_THRESH && cooldownOk) {
+        inOnset = true;
+        onsetSilenceCounter = 0;
+        lastHit[focusMode] = now;
+        triggerDrum(focusMode, true);
+      }
+
+      if (inOnset) {
+        if (overall < ONSET_THRESH * 0.4) {
+          onsetSilenceCounter++;
+          if (onsetSilenceCounter > 3) inOnset = false;
+        } else {
+          onsetSilenceCounter = 0;
+        }
+      }
+
+      prevOverallEnergy = overall * 0.55 + prevOverallEnergy * 0.45;
+    }
+  }, 15);
+}
+</file>
+
+<file path="CHANGELOG.md">
+# Jarvis v0.8 — samples, sequencer, quantize, live-code
+
+Five things on top of v0.7. Drop-in replacement: same folder structure plus
+three new files (`samples.js`, `sequencer.js`, `live-code.js`).
+
+## What's new
+
+### 1. Sample loading (drag-drop)
+
+Drag a `.wav`, `.mp3`, `.ogg`, `.m4a`, or `.flac` onto any pad. That channel
+plays the sample instead of the synth. The sample sits upstream of the
+existing FX chain, so all your voice commands still work — "add reverb to
+kick" reverbs the loaded sample, EQ commands EQ it, etc.
+
+Right-click any pad to reset back to its synth. A green badge with the
+truncated filename appears at the bottom of pads with a sample loaded.
+
+### 2. Step sequencer
+
+New tab in the bottom panel: **▦ Sequencer**. Four rows, 16 cells each.
+Click cells to toggle. Beat 1 of each quarter is visually emphasized.
+Each row has a `⌫` button to clear it. The PLAY PATTERN button starts a
+1-bar tempo-synced loop that triggers samples (or synths) on the steps
+you've toggled on. Current step highlights as it plays.
+
+The pattern playback is **separate** from the existing free-time hit
+playback. You can have both running together: the recorded hits play through
+once over 16 seconds, the pattern loops every bar.
+
+### 3. Quantize
+
+In the sequencer toolbar: **⌗ QUANTIZE HITS**. Takes whatever's in `hitLog`
+(stuff you beatboxed/recorded) and folds it into a 16-step pattern by
+snapping each hit to the nearest 16th note at the current BPM. Every hit
+maps into the first bar via modulo, so 4 bars of beatboxed kick → one bar
+of pattern.
+
+This is the "hum a rhythm and turn it into a pattern" feature. Beatbox a
+groove with your existing record button, then click QUANTIZE, then click
+PLAY PATTERN — the rhythm you hummed now loops perfectly in time.
+
+### 4. Binary pattern entry
+
+Type a 16-step pattern into the chat input — bypasses the LLM entirely,
+goes straight to the sequencer. Several formats accepted:
+
+- `1 0 0 1 0 0 1 1 1 0 0 1 0 0 1 1` (with focus set to a channel)
+- `kick: 1 0 0 1 0 0 1 1 1 0 0 1 0 0 1 1`
+- `snare 1001001011001100` (compact)
+- `hihat 1010 1010 1010 1010` (groups of 4)
+
+Pattern lands on the sequencer grid, ready to play. (Behavior was wrong
+in the earlier v0.8 build I gave you — it spread 16 steps across 16
+seconds. Now it correctly uses the 1-bar sequencer.)
+
+### 5. Live-code mode
+
+In the Code Output tab, there's now a **○ LIVE** button next to RUN. Click
+it: the editor pulses green, and any new statement you finish typing runs
+automatically (250ms after you stop typing). Edit a line in place — the
+new version runs, replacing the old.
+
+The implementation only fires syntactically-valid statements, so typing
+`setBpm(14` mid-keystroke doesn't error. Comments are skipped. If a line
+errors when run, the snapshot doesn't update — your next valid edit retries.
+
+This is the "code becomes music" demo flex. Type `setBpm(140)`, hear it.
+Change to `setBpm(180)`, hear it instantly. Type `setVol("kick", 30)`,
+hear that. No buttons in between.
+
+## Files changed/added vs v0.7
+
+**New:**
+- `samples.js` — channel source abstraction, drag-drop, sample badges
+- `sequencer.js` — pattern grid, click handlers, Tone.Sequence playback, quantize
+- `live-code.js` — live-mode editor with debounced statement firing
+
+**Modified:**
+- `audio.js` — `triggerDrum` checks for loaded sample first
+- `transport.js` — `triggerSynthAt` does the same; `clearSession` stops pattern playback
+- `api.js` — `setPattern` updates the sequencer grid when called
+- `ui.js` — `switchTab` renders sequencer when its tab opens
+- `llm.js` — `routeCmd` has the binary-pattern fast-path
+- `main.js` — startup hooks for sample drag-drop and sequencer render
+- `index.html` — new Sequencer tab, LIVE button, 3 new script tags, version V0.8
+- `styles.css` — sample badges, sequencer grid, live-mode pulse
+
+## Try it
+
+1. Open `index.html` in Chrome.
+2. **Sample loading:** drag any `.wav` onto a pad. Click the pad to play it.
+   Right-click to reset.
+3. **Sequencer:** click the ▦ Sequencer tab. Click cells to make a pattern.
+   Hit PLAY PATTERN. (No samples needed — synths still work.)
+4. **Quantize:** set focus to KICK, hit BEATBOX, beatbox a kick rhythm for
+   a few seconds, stop. Open Sequencer tab, hit QUANTIZE HITS. Pattern
+   appears.
+5. **Binary entry:** in the chat, type `kick: 1 0 0 1 0 0 1 1 1 0 0 1 0 0 1 1`.
+   Pattern appears. Open sequencer tab, PLAY PATTERN.
+6. **Live code:** click the ⌥ Code Output tab, click ○ LIVE (button turns
+   green and pulses). Type `setBpm(140)` — hear BPM change instantly.
+   Edit it to `setBpm(180)` — hear that. Try
+   `pluginSetParam('kick', 'reverb', 'Mix', 30)`.
+
+## Design notes & open questions for tomorrow
+
+Two things were on the list but I deliberately didn't build them:
+
+### Second instrument family
+You said this matters for the demo. I want to talk through the input model
+before building it — drum pads have a clean "trigger" semantic, but a synth
+needs pitch. Options I'm thinking through:
+- A small piano keyboard widget (mouse/keyboard input, very direct)
+- Voice notes ("play C minor for 4 bars" → MIDI note pattern)
+- Step sequencer extended to pitched notes (each cell holds a note)
+- Sample-only — no synth, just load melodic samples and pitch-shift them
+
+These have very different feels and complexity. Worth picking one before
+committing.
+
+### Multi-step plans
+You initially said this sounded nice in option 2. Then later you said you
+*don't* want Jarvis taking initiative, you want hands-on control. Multi-step
+plans pull toward the first ("Jarvis: here's a 4-step plan, executing now")
+which conflicts with the second. Want to talk through what the right shape
+looks like — maybe it's "Jarvis suggests, user approves each step" rather
+than "Jarvis plans + executes."
+
+### Other things to figure out tomorrow
+- Sample loading from URLs / past projects: right now everything's session-
+  local. Do you want a "save this kit" feature?
+- The Tone.Player one-shot vs loop question I flagged last time (longer
+  samples ringing out vs cutting off on next trigger). Especially relevant
+  now that the sequencer fires fast — a loaded snare sample at every 16th
+  step would overlap on itself.
+- Keyboard shortcut for QUANTIZE? `Q` is already kick-pad. `Shift+Q`?
+
+## Inherited from v0.7 (still true, not regressions)
+
+- Classifier still routes `set kick reverb wet to 25` to the subjective
+  path because `wet` is in `SUBJECTIVE_KEYWORDS`. Both paths execute
+  correctly but it costs an extra LLM round trip.
+- Voice (speech recognition) routes through `routeCmd` so binary pattern
+  entry works via voice — but speech recognizers hear "1 0 0 1" as "one
+  zero zero one." Future tweak: number-word normalization.
+
+## Compatibility
+
+The eval rig (`jarvis-eval/`) loads only the unchanged STE/plugin/api files
+(`state.js`, `config.js`, `plugin-memory.js`, `plugins.js`, `api.js`,
+`llm.js`). v0.8 changes `llm.js` to add the binary-pattern fast-path. The
+fast-path returns early *before* `classifyCommand` is called, so eval input
+(which is never a binary pattern) routes identically. Eval still works
+against v0.8 src — verified.
+</file>
+
+<file path="config.js">
+// ─────────────────────────────────────────────
+// config.js — Gemini API key management
+// Key is prompted at runtime, stored in sessionStorage only
+// (clears on tab close; never committed to source)
+// ─────────────────────────────────────────────
+
+const GEMINI_MODEL = 'gemini-2.5-flash-lite';
+
+function geminiUrl() {
+  const key = sessionStorage.getItem('GEMINI_API_KEY');
+  if (!key) return null;
+  return `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${key}`;
+}
+
+function ensureApiKey() {
+  let key = sessionStorage.getItem('GEMINI_API_KEY');
+  if (key) return key;
+  key = prompt('Enter your Gemini API key (stored only in this tab, cleared on close):');
+  if (key && key.trim()) {
+    sessionStorage.setItem('GEMINI_API_KEY', key.trim());
+    return key.trim();
+  }
+  return null;
+}
+
+function clearApiKey() {
+  sessionStorage.removeItem('GEMINI_API_KEY');
+  updateKeyBtn();
+  showToast('API key cleared');
+}
+
+function manageKey() {
+  const existing = sessionStorage.getItem('GEMINI_API_KEY');
+  if (existing) {
+    if (confirm('A key is set. Clear it? (Cancel to replace instead)')) {
+      clearApiKey();
+    } else {
+      const k = prompt('Replace with new key:', '');
+      if (k && k.trim()) {
+        sessionStorage.setItem('GEMINI_API_KEY', k.trim());
+        updateKeyBtn();
+        showToast('Key updated');
+      }
+    }
+  } else {
+    ensureApiKey();
+    updateKeyBtn();
+  }
+}
+
+function updateKeyBtn() {
+  const btn = document.getElementById('keyBtn');
+  if (!btn) return;
+  const has = !!sessionStorage.getItem('GEMINI_API_KEY');
+  btn.style.color = has ? 'var(--lime)' : '#888';
+  btn.style.borderColor = has ? 'var(--lime)' : 'var(--border)';
+  btn.textContent = has ? '🔑 SET' : '🔑 KEY';
+}
+
+// ─────────────────────────────────────────────
+// Logic-LM backend config
+// Set USE_LOCAL_BACKEND = true to route subjective commands through
+// the local Flask backend (mock or real) instead of direct Gemini.
+// When partner's real endpoint is up, just change LOGIC_LM_URL.
+// ─────────────────────────────────────────────
+const USE_LOCAL_BACKEND = true;
+const LOGIC_LM_URL = 'http://localhost:5000/command';
+
+// ─────────────────────────────────────────────
+// STE discovery mode — controls how much help the LLM gets in error messages.
+//
+// 'verbose'  (default): errors list all available parameter names.
+//                       Fast, demo-friendly, lookup-style. Memory contribution
+//                       is harder to isolate because errors already reveal schemas.
+//
+// 'sparse'            : errors only say the name is wrong, no parameter list.
+//                       Forces real exploration. Memory contribution becomes
+//                       visible because memory is the only persistence mechanism
+//                       (errors no longer leak schema info via harvestSchemaFromError).
+//
+// For the paper's ablation, run eval in BOTH modes and report the curves side by side.
+// For the live demo, keep 'verbose'.
+// ─────────────────────────────────────────────
+let STE_DISCOVERY_MODE = 'verbose';
+
+function setDiscoveryMode(mode) {
+  if (mode !== 'verbose' && mode !== 'sparse') {
+    console.warn(`Unknown discovery mode: ${mode}. Use 'verbose' or 'sparse'.`);
+    return;
+  }
+  STE_DISCOVERY_MODE = mode;
+  if (typeof updateDiscoveryModeBadge === 'function') updateDiscoveryModeBadge();
+  if (typeof showToast === 'function') showToast(`STE discovery: ${mode}`);
+}
+</file>
+
+<file path="index.html">
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Jarvis — v0.8.1</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Mono:wght@400;500&family=Barlow:wght@500;700;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<!-- Topbar -->
+<div class="topbar">
+  <div class="logo">JARVIS</div>
+  <div class="version">V0.8.1</div>
+  <div class="spacer"></div>
+  <button class="transport-btn" id="keyBtn" onclick="manageKey()" title="Set/clear Gemini API key" style="width:auto;padding:0 10px;font-family:'DM Mono';font-size:9px;letter-spacing:2px;">🔑 KEY</button>
+  <div class="status-dot" id="statusDot"></div>
+  <span class="bpm-display" id="bpmDisplay">120</span>
+  <span class="bpm-label">BPM</span>
+  <button class="transport-btn" id="playBtn" onclick="togglePlay()">▶</button>
+  <button class="transport-btn" onclick="clearSession()" title="Clear">⏹</button>
+</div>
+
+<!-- Main area -->
+<div class="main">
+
+  <!-- Left panel -->
+  <div class="left-panel">
+
+    <!-- Focused recording mode -->
+    <div class="panel-section">
+      <div class="panel-label">Recording Mode</div>
+      <div class="focus-label">What are you beatboxing?</div>
+      <div class="focus-grid">
+        <div class="focus-btn selected-all" id="focus-all"   onclick="setFocus('all')">ALL</div>
+        <div class="focus-btn" id="focus-kick"  onclick="setFocus('kick')">KICK</div>
+        <div class="focus-btn" id="focus-snare" onclick="setFocus('snare')">SNARE</div>
+        <div class="focus-btn" id="focus-hihat" onclick="setFocus('hihat')">HI-HAT</div>
+        <div class="focus-btn" id="focus-clap"  onclick="setFocus('clap')">CLAP</div>
+      </div>
+      <button class="record-btn" id="recordBtn" onclick="toggleRecord()">
+        <span>●</span>
+        <span id="recordLabel">BEATBOX</span>
+      </button>
+    </div>
+
+    <!-- Drum pads -->
+    <div class="panel-section">
+      <div class="panel-label">Test Pads  <span style="color:#333;font-size:8px;letter-spacing:1px;">(Q W E A)</span></div>
+      <div class="pads-grid">
+        <div class="pad kick"  id="padKick"  onclick="manualHit('kick')">
+          <div class="pad-icon">🟠</div><div class="pad-name">KICK</div>
+        </div>
+        <div class="pad snare" id="padSnare" onclick="manualHit('snare')">
+          <div class="pad-icon">🟡</div><div class="pad-name">SNARE</div>
+        </div>
+        <div class="pad hihat" id="padHihat" onclick="manualHit('hihat')">
+          <div class="pad-icon">🟢</div><div class="pad-name">HI-HAT</div>
+        </div>
+        <div class="pad clap"  id="padClap"  onclick="manualHit('clap')">
+          <div class="pad-icon">🟣</div><div class="pad-name">CLAP</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Volume -->
+    <!-- v0.8.1: slider IDs added so transport.js can sync DOM thumbs after
+         code-driven setVol calls (LLM, live mode, manual editor) and
+         clearSession can reset thumbs to defaults. -->
+    <div class="panel-section">
+      <div class="panel-label">Volume</div>
+      <div class="vol-row">
+        <span class="vol-label">KICK</span>
+        <input type="range" id="volKickSlider" class="vol-slider" min="0" max="100" value="80" oninput="setVol('kick',this.value)">
+        <span class="vol-val" id="volKick">80</span>
+      </div>
+      <div class="vol-row">
+        <span class="vol-label">SNARE</span>
+        <input type="range" id="volSnareSlider" class="vol-slider" min="0" max="100" value="75" oninput="setVol('snare',this.value)">
+        <span class="vol-val" id="volSnare">75</span>
+      </div>
+      <div class="vol-row">
+        <span class="vol-label">HIHAT</span>
+        <input type="range" id="volHihatSlider" class="vol-slider" min="0" max="100" value="65" oninput="setVol('hihat',this.value)">
+        <span class="vol-val" id="volHihat">65</span>
+      </div>
+      <div class="vol-row">
+        <span class="vol-label">CLAP</span>
+        <input type="range" id="volClapSlider" class="vol-slider" min="0" max="100" value="70" oninput="setVol('clap',this.value)">
+        <span class="vol-val" id="volClap">70</span>
+      </div>
+    </div>
+
+    <!-- Sensitivity + BPM (also need IDs for code-driven sync + clearSession reset) -->
+    <div class="panel-section">
+      <div class="panel-label">Sensitivity</div>
+      <div class="vol-row">
+        <span class="vol-label">SENS</span>
+        <input type="range" id="sensSlider" class="vol-slider" min="1" max="10" value="5" oninput="setSens(this.value)">
+        <span class="vol-val" id="sensVal">5</span>
+      </div>
+      <div class="vol-row">
+        <span class="vol-label">BPM</span>
+        <input type="range" id="bpmSlider" class="vol-slider" min="60" max="200" value="120" oninput="setBpm(this.value)">
+        <span class="vol-val" id="bpmVal">120</span>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- Center -->
+  <div class="center-area">
+
+    <!-- Waveform -->
+    <div class="visualizer">
+      <canvas id="waveCanvas"></canvas>
+      <div class="vis-label">MIC INPUT</div>
+      <div class="focus-indicator" id="focusIndicator"
+           style="background:rgba(204,255,0,0.08); border:1px solid rgba(204,255,0,0.3); color:var(--lime);">
+        ALL INSTRUMENTS
+      </div>
+      <div class="detection-bar">
+        <div class="det-pill" id="detKick">KICK</div>
+        <div class="det-pill" id="detSnare">SNARE</div>
+        <div class="det-pill" id="detHihat">HIHAT</div>
+        <div class="det-pill" id="detClap">CLAP</div>
+      </div>
+    </div>
+
+    <!-- Timeline -->
+    <!-- Note: the static <div id="playheadLine"> previously here has been
+         removed. buildTimeline() in transport.js sets innerHTML='' on
+         tracksContainer and re-creates the playheadLine element from
+         scratch, so the static one was always being nuked on init. -->
+    <div class="timeline-wrapper">
+      <div class="bar-ruler" id="barRuler"></div>
+      <div class="tracks-container" id="tracksContainer"></div>
+    </div>
+
+    <!-- Bottom tabbed panel -->
+    <div class="bottom-panel">
+      <div class="tab-bar">
+        <button class="tab-btn active" onclick="switchTab('voice', this)">◉ Voice Log</button>
+        <button class="tab-btn" onclick="switchTab('seq', this)">▦ Sequencer</button>
+        <button class="tab-btn" onclick="switchTab('code', this)">⌥ Code Output</button>
+        <button class="tab-btn" onclick="switchTab('trace', this)">⟳ STE Trace</button>
+        <button class="tab-btn" onclick="switchTab('memory', this)">◆ Plugin Memory</button>
+      </div>
+
+      <!-- Sequencer panel -->
+      <div class="panel-content" id="tab-seq">
+        <div class="seq-area">
+          <div class="seq-toolbar">
+            <button class="code-btn run" id="seqPlayBtn" onclick="togglePatternPlayback()">▶ PLAY PATTERN</button>
+            <button class="code-btn" onclick="quantizeAllToPattern()" title="Turn beatboxed/recorded hits into a 16-step pattern">⌗ QUANTIZE HITS</button>
+            <span style="font-family:'DM Mono';font-size:9px;color:#444;margin-left:10px;letter-spacing:1px;">
+              click cells to toggle · type "kick: 1 0 1 0..." in chat · beatbox + QUANTIZE
+            </span>
+          </div>
+          <div class="seq-grid" id="sequencerArea"></div>
+        </div>
+      </div>
+
+      <!-- Voice log -->
+      <div class="panel-content active" id="tab-voice">
+        <div class="voice-area">
+          <div class="voice-log" id="voiceLog"></div>
+          <div class="voice-input-row">
+            <div class="voice-orb" id="voiceOrb" onclick="toggleVoice()">🎤</div>
+            <input class="voice-text-input" id="voiceInput"
+                   placeholder="Type a command or click 🎤 for voice..."
+                   onkeydown="if(event.key==='Enter') sendCmd()">
+            <button class="send-btn" onclick="sendCmd()">↑</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Code panel -->
+      <div class="panel-content" id="tab-code">
+        <div class="code-area">
+          <div class="code-editor-wrap">
+            <textarea class="code-editor" id="codeEditor" spellcheck="false">// Jarvis v0.8.1 — full API + plugin stubs
+// Every voice/pad action is logged here as code
+
+// Example: effects (legacy setters — still work, but LLM uses pluginSetParam)
+// setEQ('kick', { highCut: 5000, lowShelf: 3 })
+// setReverb('snare', { wet: 0.3, roomSize: 0.7 })
+// setDistortion('kick', { amount: 0.4 })
+// setCompressor('snare', { attack: 5, ratio: 4 })
+
+// Example: plugin API (matches what the LLM emits)
+// pluginSetParam('kick', 'reverb', 'Mix', 25)
+// pluginSetParam('snare', 'compressor', 'Threshold', -18)
+
+// Example: controls
+// setBpm(140)
+// setVol('kick', 90)
+// toggleMute('snare')
+// solo('kick')
+// setVelocity('hihat', 0.5)
+// getProjectState()
+</textarea>
+            <div class="code-toolbar">
+              <button class="code-btn run" onclick="runCode()">▶ RUN</button>
+              <button class="code-btn" id="liveCodeBtn" onclick="toggleLiveMode()" title="Run code as you type">○ LIVE</button>
+              <button class="code-btn" onclick="clearCode()">CLEAR</button>
+              <button class="code-btn" onclick="copyCode()">COPY</button>
+              <span style="font-family:'DM Mono';font-size:9px;color:#333;margin-left:8px;letter-spacing:1px;">
+                Every voice command writes its equivalent code here
+              </span>
+            </div>
+          </div>
+          <div class="code-output" id="codeOutput">
+            <div class="code-out-line info">// Output</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- STE trace panel -->
+      <div class="panel-content" id="tab-trace">
+        <div class="trace-area" id="traceArea">
+          <div class="trace-empty">No command run yet. STE traces appear here — each attempt, the error, and what was learned.</div>
+        </div>
+      </div>
+
+      <!-- Plugin memory panel -->
+      <div class="panel-content" id="tab-memory">
+        <div class="memory-area" id="memoryArea">
+          <div class="trace-empty">Plugin memory is empty. As Jarvis tries parameter names and learns from errors, discoveries accumulate here and feed into every future prompt.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<!-- Toast -->
+<div class="toast" id="toast"></div>
+
+<!--
+  Script load order matters — these are classic <script> tags (not modules),
+  so everything shares the global scope. Load dependencies first.
+
+  state.js         → globals, constants, projectState
+  config.js        → API key management
+  plugin-memory.js → depends on state, UI stubs
+  plugins.js       → depends on state, plugin-memory
+  audio.js         → depends on state, plugins (via toneNodes reference)
+  samples.js       → depends on state, audio
+  api.js           → depends on state, audio, plugins
+  transport.js     → depends on state, audio, api, samples
+  sequencer.js     → depends on state, audio, transport
+  ui.js            → depends on state, plugin-memory
+  live-code.js     → depends on api (executeCode)
+  llm.js           → depends on api, ui, plugin-memory, config, sequencer
+  main.js          → init — must be last
+-->
+<script src="state.js"></script>
+<script src="config.js"></script>
+<script src="plugin-memory.js"></script>
+<script src="plugins.js"></script>
+<script src="audio.js"></script>
+<script src="samples.js"></script>
+<script src="api.js"></script>
+<script src="transport.js"></script>
+<script src="sequencer.js"></script>
+<script src="ui.js"></script>
+<script src="live-code.js"></script>
+<script src="llm.js"></script>
+<script src="main.js"></script>
+</body>
+</html>
+</file>
+
+<file path="live-code.js">
+// ─────────────────────────────────────────────
+// live-code.js — live-mode code editor.
+//
+// When live mode is on, the most recently added/changed line in the editor
+// runs on debounce (250ms). The user types `setBpm(140)` and as soon as they
+// stop typing, it fires. Type `setBpm(141)` next, only that runs (not 140).
+//
+// Implementation: track the last fired source. On each input, find the last
+// non-empty, non-comment line that's NEW or CHANGED versus what we fired
+// last. Then try to parse it; if it doesn't parse alone, walk backward
+// including earlier lines (up to MAX_LOOKBACK) to support multi-line
+// statements like:
+//
+//   setEQ('kick', {
+//     highCut: 5000,
+//     lowShelf: 3
+//   })
+//
+// v0.8.1 changes
+//   - Multi-line statements now fire (previously: only single-line statements
+//     could parse, so any object-literal-spanning-lines would never run).
+//   - Slightly cleaner snapshot management on no-op / parse-fail paths.
+//
+// Known limitations (still)
+//   - Deletion handling: if you delete a line above an unchanged line, the
+//     algorithm will incorrectly re-fire the now-shifted line. Acknowledged
+//     in handoff_1; not fixed in this patch.
+//   - Cross-statement state doesn't persist (each fire is its own
+//     `new Function(...)` scope, so `let x = ...` then `console.log(x)` on
+//     two separate fires won't work).
+// ─────────────────────────────────────────────
+
+let liveMode = false;
+let liveDebounceTimer = null;
+let lastFiredSource = '';     // full editor contents at time of last fire
+let lastFiredLines = [];      // line array at time of last fire
+
+const LIVE_MAX_LOOKBACK = 15; // lines to extend a multi-line block backward
+
+function toggleLiveMode() {
+  liveMode = !liveMode;
+  const btn = document.getElementById('liveCodeBtn');
+  const editor = document.getElementById('codeEditor');
+  if (liveMode) {
+    if (btn) { btn.classList.add('active'); btn.textContent = '◉ LIVE'; }
+    if (editor) editor.classList.add('live-mode');
+    addLog('JARVIS', 'LIVE mode ON — code runs as you type. Click LIVE again to turn off.', null);
+    showToast('Live code: ON');
+    // Snapshot current state so existing content isn't replayed
+    lastFiredSource = editor ? editor.value : '';
+    lastFiredLines = lastFiredSource.split('\n');
+    editor?.addEventListener('input', onLiveInput);
+  } else {
+    if (btn) { btn.classList.remove('active'); btn.textContent = '○ LIVE'; }
+    if (editor) editor.classList.remove('live-mode');
+    addLog('JARVIS', 'LIVE mode OFF', null);
+    showToast('Live code: OFF');
+    editor?.removeEventListener('input', onLiveInput);
+    if (liveDebounceTimer) { clearTimeout(liveDebounceTimer); liveDebounceTimer = null; }
+  }
+}
+
+function onLiveInput() {
+  if (!liveMode) return;
+  if (liveDebounceTimer) clearTimeout(liveDebounceTimer);
+  liveDebounceTimer = setTimeout(fireLiveStatement, 250);
+}
+
+// Find the most recently changed line; try to parse it as a single statement.
+// If it doesn't parse, extend the block backward including earlier lines so
+// multi-line constructs (object literals, multi-arg calls split across lines)
+// can fire as a unit.
+function fireLiveStatement() {
+  const editor = document.getElementById('codeEditor');
+  if (!editor) return;
+  const current = editor.value;
+  if (current === lastFiredSource) return;
+
+  const currentLines = current.split('\n');
+
+  // Find the last (highest-index) line that is non-empty, non-comment, and
+  // either NEW or DIFFERENT from the corresponding line in lastFiredLines.
+  let lastChangedIdx = -1;
+  for (let i = currentLines.length - 1; i >= 0; i--) {
+    const line = currentLines[i].trim();
+    if (!line) continue;
+    if (line.startsWith('//')) continue;
+    const prev = lastFiredLines[i] !== undefined ? lastFiredLines[i].trim() : null;
+    if (prev !== line) {
+      lastChangedIdx = i;
+      break;
+    }
+  }
+
+  if (lastChangedIdx < 0) {
+    // No new executable line. Update snapshot anyway so we don't keep diffing.
+    lastFiredSource = current;
+    lastFiredLines = currentLines;
+    return;
+  }
+
+  // Try to find a parseable block. Start with the changed line alone, then
+  // walk backward including earlier lines until we either parse or give up.
+  let candidate = null;
+  const startFloor = Math.max(0, lastChangedIdx - LIVE_MAX_LOOKBACK);
+  for (let startIdx = lastChangedIdx; startIdx >= startFloor; startIdx--) {
+    const block = currentLines.slice(startIdx, lastChangedIdx + 1).join('\n');
+    try {
+      new Function(block);
+      candidate = block;
+      break;
+    } catch(e) { /* user is still typing or block is mid-construction */ }
+  }
+
+  if (!candidate) return; // nothing parses yet — wait for more input
+
+  // Execute via the same sandbox used by RUN button
+  const blockLines = candidate.split('\n');
+  const firstLine = blockLines[0];
+  const more = blockLines.length > 1 ? `  (+${blockLines.length - 1} more line${blockLines.length > 2 ? 's' : ''})` : '';
+  codeLog('info', `// [LIVE] ${firstLine}${more}`);
+  const result = executeCode(candidate);
+  if (result.ok) {
+    // Only commit the snapshot on successful execution. Keeps the diff
+    // anchored to the last working state so syntax-error mid-typing doesn't
+    // poison subsequent diffs.
+    lastFiredSource = current;
+    lastFiredLines = currentLines;
+  } else {
+    // Don't commit — leave the editor's "dirty" state so next valid edit retries
+  }
+}
+</file>
+
+<file path="llm.js">
+// ─────────────────────────────────────────────
+// llm.js — command classifier + LLM routing (STE + subjective paths)
+//
+// v0.8.1 changes
+//   - Removed broken renderPatternAsHits (BPM-independent stepDur math —
+//     would have spread 16 steps across 16 seconds at 120 BPM = 8 bars).
+//     Sequencer covers this use case correctly. BAKE feature (Bug B
+//     phase 1) will replace it with BPM-aware logic when implemented.
+//   - Classifier disambiguates 'wet' / 'dry' which appeared in BOTH
+//     keyword lists. They now route functional when paired with a number
+//     ("set kick reverb wet to 25"), subjective otherwise ("make it wet").
+// ─────────────────────────────────────────────
+
+// ─────────────────────────────────────────────
+// VOICE CONTROL
+// ─────────────────────────────────────────────
+function toggleVoice() {
+  voiceEnabled ? disableVoice() : enableVoice();
+}
+
+function enableVoice() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) {
+    addLog('JARVIS', 'Voice needs Chrome. Use the text input.', null);
+    return;
+  }
+  speechRec = new SR();
+  speechRec.continuous = true;
+  speechRec.interimResults = false;
+  speechRec.onresult = e => {
+    const t = e.results[e.results.length-1][0].transcript.trim();
+    addLog('YOU', t, null);
+    routeCmd(t);
+  };
+  speechRec.onerror = e => {
+    if (e.error === 'no-speech' || e.error === 'aborted') return;
+    addLog('JARVIS', `Voice error: ${e.error}`, null);
+  };
+  speechRec.start();
+  voiceEnabled = true;
+  document.getElementById('voiceOrb').className = 'voice-orb listening';
+  addLog('JARVIS', 'Listening. Try: "record kick", "stop", "play", "mute snare", "louder", "clear"', null);
+}
+
+function disableVoice() {
+  if (speechRec) speechRec.stop();
+  voiceEnabled = false;
+  document.getElementById('voiceOrb').className = 'voice-orb';
+}
+
+function sendCmd() {
+  const input = document.getElementById('voiceInput');
+  const cmd = input.value.trim();
+  if (!cmd) return;
+  addLog('YOU', cmd, null);
+  input.value = '';
+  routeCmd(cmd);
+}
+
+function routeCmd(cmd) {
+  // Fast-path: binary pattern entry. Skip the LLM entirely.
+  // Accepts:
+  //   "1 0 0 1 0 0 1 1 1 0 0 1 0 0 1 1"        (16 bits, applies to focused channel)
+  //   "kick 1 0 0 1 0 0 1 1 1 0 0 1 0 0 1 1"   (channel prefix)
+  //   "kick: 1 0 0 1 ..."                       (with colon)
+  //   "kick 1001 0010 1100 0011"                (compact 4-groups)
+  //   "kick 1001001011001100"                   (compact no spaces)
+  // Falls through to LLM if it doesn't parse.
+  const binaryResult = tryBinaryPattern(cmd);
+  if (binaryResult) {
+    setPatternForChannel(binaryResult.channel, binaryResult.steps);
+    addLog('JARVIS', `Pattern set on ${binaryResult.channel}: ${binaryResult.steps.join('')} — open the SEQUENCER tab and hit PLAY PATTERN`, null);
+    showToast(`${binaryResult.channel.toUpperCase()} pattern set`);
+    emitCode(`setPatternForChannel('${binaryResult.channel}', [${binaryResult.steps.join(',')}])`);
+    return;
+  }
+
+  const path = classifyCommand(cmd);
+  const thinkingEl = document.createElement('div');
+  thinkingEl.className = 'log-entry';
+  thinkingEl.id = 'jarvis-thinking';
+  thinkingEl.innerHTML = `
+    <div class="log-who" style="color:#CCFF00">JARVIS</div>
+    <div class="log-text" style="color:#444;font-style:italic">thinking... [${path}]</div>
+  `;
+  document.getElementById('voiceLog').appendChild(thinkingEl);
+  document.getElementById('voiceLog').scrollTop = 99999;
+
+  addLog('JARVIS', `[${path.toUpperCase()}] → ${path === 'functional' ? 'STE plugin path' : 'subjective/descriptor path'}`, null);
+  const runner = path === 'functional' ? processFunctionalCmd : processSubjectiveCmd;
+  runner(cmd).finally(() => document.getElementById('jarvis-thinking')?.remove());
+}
+
+// ─────────────────────────────────────────────
+// BINARY PATTERN PARSER
+// Recognizes 16-step binary patterns with optional channel prefix.
+// Returns { channel, steps } or null if not a pattern.
+// ─────────────────────────────────────────────
+function tryBinaryPattern(cmd) {
+  const lower = cmd.toLowerCase().trim();
+
+  // Try: "channel: 1 0 1 0..." or "channel 1010..."
+  let channel = null;
+  let rest = lower;
+  const channelMatch = lower.match(/^(kick|snare|hihat|hi-hat|hat|clap|cl)\s*[:,\-]?\s*(.+)$/);
+  if (channelMatch) {
+    const c = channelMatch[1];
+    channel = c === 'hi-hat' || c === 'hat' ? 'hihat' : c === 'cl' ? 'clap' : c;
+    rest = channelMatch[2];
+  }
+
+  // Strip everything but 0, 1, and whitespace
+  const cleaned = rest.replace(/[^01\s]/g, '').trim();
+  // Collapse to a digit sequence
+  const digits = cleaned.replace(/\s+/g, '');
+
+  // Must be exactly 16 binary digits
+  if (digits.length !== 16) return null;
+  if (!/^[01]{16}$/.test(digits)) return null;
+
+  // If no explicit channel, use focused channel; if focus is 'all', no target
+  if (!channel) {
+    if (focusMode === 'all') {
+      addLog('JARVIS', 'Pattern detected but no target — set focus to a channel first, or prefix with "kick:", "snare:", etc.', null);
+      return null;
+    }
+    channel = focusMode;
+  }
+  if (!TRACKS.includes(channel)) return null;
+
+  const steps = digits.split('').map(d => parseInt(d, 10));
+  return { channel, steps };
+}
+
+// (renderPatternAsHits removed in v0.8.1 — its TIMELINE_S/16 step duration
+// was BPM-independent, which made the timeline render wrong at any BPM ≠ 60.
+// Sequencer's pattern playback covers this use case. BAKE feature replacing
+// it is on the Bug B roadmap.)
+
+// ─────────────────────────────────────────────
+// COMMAND CLASSIFIER
+// ─────────────────────────────────────────────
+const FUNCTIONAL_KEYWORDS = [
+  'bpm','tempo','volume','vol','gain','mute','unmute','solo','unsolo',
+  'threshold','ratio','attack','release','knee','compressor','compression',
+  'reverb','decay','room','wet','dry','predelay',
+  'distortion','drive','saturation',
+  'eq','frequency','freq','highcut','lowcut','lowshelf','midgain','band',
+  'swing','velocity','pattern','noise',
+  'clear','reset',
+];
+
+const SUBJECTIVE_KEYWORDS = [
+  'darker','brighter','warmer','cooler','colder',
+  'punchier','muddier','muddy','crispy','crispier',
+  'fatter','thinner','wider','tighter','looser',
+  'airy','boxy','harsh','smooth','aggressive',
+  'boomy','tinny','dull','sparkly','clean','dirty',
+  'wet','dry',
+  'heavier','lighter','fuller','emptier','thicker',
+  'more presence','less presence','more body','less body',
+  'lo-fi','lofi','vintage','modern','analog','digital',
+];
+
+// 'wet' and 'dry' appear in both lists. Treat them as functional when
+// paired with a number ("set kick reverb wet to 25"), subjective otherwise
+// ("make it wet"). The check below filters subjective matches by removing
+// these ambiguous tokens, so the routing logic can disambiguate.
+const AMBIGUOUS_KEYWORDS = ['wet', 'dry'];
+
+function classifyCommand(cmd) {
+  const lower = cmd.toLowerCase().trim();
+
+  const hasNumber = /\b\d+(\.\d+)?\b/.test(lower);
+  const hasExplicitSet = /\b(set|change|adjust|turn|move|make it)\b.*\b(to|at|by)\b/.test(lower);
+
+  const subjectiveMatches = SUBJECTIVE_KEYWORDS.filter(kw => lower.includes(kw));
+  const hasFunctional = FUNCTIONAL_KEYWORDS.some(kw => {
+    const re = new RegExp('\\b' + kw + '\\b', 'i');
+    return re.test(lower);
+  });
+
+  // Subjective triggers OTHER than 'wet'/'dry' — these are unambiguous
+  // descriptor signals (punchier, darker, warmer, etc.).
+  const hasUnambiguousSubjective = subjectiveMatches.some(kw => !AMBIGUOUS_KEYWORDS.includes(kw));
+  const hasSubjective = subjectiveMatches.length > 0;
+
+  // Fast-path decisions. The `!hasUnambiguousSubjective` checks ignore
+  // wet/dry-only triggers so "set kick reverb wet to 25" routes functional
+  // instead of incorrectly burning an LLM round trip on the subjective path.
+  if (hasNumber && hasFunctional && !hasUnambiguousSubjective) return 'functional';
+  if (hasUnambiguousSubjective && !hasNumber && !hasFunctional) return 'subjective';
+  if (hasExplicitSet && hasFunctional && !hasUnambiguousSubjective) return 'functional';
+
+  // Mixed / ambiguous → subjective (it now emits pluginSetParam too)
+  if (hasSubjective) return 'subjective';
+  if (hasFunctional) return 'functional';
+
+  return 'subjective';
+}
+
+// ─────────────────────────────────────────────
+// PROMPTS
+// ─────────────────────────────────────────────
+const STE_SYSTEM_PROMPT = `You are Jarvis, an AI music production assistant.
+You control a drum machine through SIMULATED PLUGINS via a JavaScript API.
+Available channels: kick, snare, hihat, clap.
+
+PLUGIN API (use this for ALL effect/parameter changes):
+  pluginSetParam(channel, pluginType, paramName, value)
+  pluginGetParams(channel, pluginType)
+
+Available plugin types per channel (use these strings for pluginType):
+  "reverb"     — a ValhallaRoom-style studio reverb
+  "compressor" — a FabFilter Pro-C-style dynamics compressor
+  "saturation" — a Decapitator-style analog saturation unit
+  "eq"         — an Ableton EQ Eight-style 8-band parametric EQ
+
+Utility functions (non-plugin):
+  setBpm(bpm)            // 40-300
+  setVol(channel, vol)   // 0-100
+  toggleMute(channel)
+  solo(channel)
+
+IMPORTANT: You do NOT know the exact parameter names for each plugin a priori.
+You must GUESS reasonable parameter names based on real-world knowledge of the named plugins
+(ValhallaRoom, FabFilter Pro-C, Decapitator, Ableton EQ Eight).
+If a call fails, the error message will list the available parameters — use that to correct.
+
+RULES:
+- Respond ONLY with valid JavaScript API calls, one per line.
+- No explanation, no markdown, no backticks, no comments in your response.
+- Do NOT use setReverb, setCompressor, setDistortion, setEQ — use pluginSetParam.
+- If you cannot understand the command, respond with: log('I did not understand that command')`;
+
+const JARVIS_SYSTEM_PROMPT = `You are Jarvis, an AI music production assistant.
+You control a drum machine via a JavaScript API. Channels: kick, snare, hihat, clap.
+
+PRIMARY API — use pluginSetParam for ALL effect changes:
+  pluginSetParam(channel, pluginType, paramName, value)
+
+Plugin types and the real plugins they simulate (parameter names follow each plugin's conventions):
+  "reverb"     → ValhallaRoom         (params like Mix, DecayTime, Size, PreDelay, HiCut, Dampening)
+  "compressor" → FabFilter Pro-C      (params like Threshold, Ratio, Attack, Release, Knee, Style)
+  "saturation" → Decapitator          (params like Drive, Style, Tone, LowCut, HighCut, Punish, Mix)
+  "eq"         → Ableton EQ Eight     (params like Band{1-8}_Frequency, Band{N}_Gain, Band{N}_Q, Band{N}_Type, Band{N}_On)
+
+UTILITY API (non-plugin):
+  setBpm(bpm)                // 40-300
+  setVol(channel, vol)       // 0-100
+  toggleMute(channel)
+  solo(channel)
+  setVelocity(channel, v)    // 0-1
+  setSwing(channel, a)       // 0-1
+  setPattern(channel, [16 zeros/ones])
+  adjustVol(channel, delta)  // use 'all' as channel to affect everything
+  clearAll()
+
+TRANSLATING SUBJECTIVE DESCRIPTORS:
+  Translate each descriptor into 1-4 pluginSetParam calls that achieve the sound.
+  Examples of the *mapping style* (NOT the exact parameter names — guess from the plugin conventions above):
+    "darker"   → lower an EQ high band's gain AND/OR lower the HiCut of the saturation
+    "warmer"   → add moderate saturation Drive, slight low-shelf boost
+    "punchier" → faster compressor Attack, higher Ratio
+    "wetter"   → raise reverb Mix
+    "lo-fi"    → add saturation, roll off high EQ, add a touch of reverb
+  Apply to ALL channels if no channel specified. Prefer small, musical values.
+
+RULES:
+- Output ONLY valid JavaScript API calls, one per line.
+- No markdown, no backticks, no commentary.
+- If the command is ambiguous, respond: log('I did not understand that command')`;
+
+// ─────────────────────────────────────────────
+// STE PATH (functional commands → plugin API with retry + memory)
+// ─────────────────────────────────────────────
+const STE_MAX_RETRIES = 3;
+let lastSteTrace = null;
+
+async function processFunctionalCmd(cmd) {
+  const url = geminiUrl();
+  if (!url) {
+    if (!ensureApiKey()) {
+      addLog('JARVIS', 'No API key set. Click 🔑 KEY in the topbar.', null);
+      return;
+    }
+  }
+
+  const state = getProjectState();
+  const memContext = pluginMemory.asPromptContext();
+
+  const initialUser = cmd + `\n\nCURRENT STATE (volumes/mutes only):\n${JSON.stringify({
+    bpm: state.bpm,
+    channels: Object.fromEntries(TRACKS.map(t => [t, { volume: state.channels[t].volume, mute: state.channels[t].mute }]))
+  })}` + memContext;
+
+  let history = [{ role: 'user', content: initialUser }];
+
+  const trace = { cmd, attempts: [], startedAt: Date.now(), path: 'functional' };
+  lastSteTrace = trace;
+
+  for (let attempt = 0; attempt <= STE_MAX_RETRIES; attempt++) {
+    const attemptRec = { n: attempt + 1, code: null, error: null, discovered: null, ok: false };
+    trace.attempts.push(attemptRec);
+
+    try {
+      const response = await fetch(
+        geminiUrl(),
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            system_instruction: { parts: [{ text: STE_SYSTEM_PROMPT }] },
+            contents: history.map(m => ({ role: m.role === 'model' ? 'model' : 'user', parts: [{ text: m.content }] })),
+            generationConfig: { maxOutputTokens: 500, temperature: 0.1 },
+          }),
+        }
+      );
+      const data = await response.json();
+      if (data.error) {
+        addLog('JARVIS', `API error: ${data.error.message}`, null);
+        attemptRec.error = 'API: ' + data.error.message;
+        renderSteTrace();
+        return;
+      }
+
+      const rawCode = data.candidates[0].content.parts[0].text.trim();
+      const code = rawCode.replace(/^```[a-z]*\n?/i, '').replace(/\n?```$/i, '').trim();
+      attemptRec.code = code;
+
+      emitCode(`// ── STE attempt ${attempt + 1}: "${cmd}" ──\n${code}`);
+
+      const result = executeCode(code);
+
+      if (result.ok) {
+        attemptRec.ok = true;
+        const label = attempt > 0 ? ` (after ${attempt + 1} attempts)` : '';
+        addLog('JARVIS', `✓ Functional command executed${label}`, code.split('\n')[0]);
+        renderSteTrace();
+        return;
+      }
+
+      attemptRec.error = result.error;
+      const harvested = pluginMemory.harvestSchemaFromError(result.error);
+      if (harvested) attemptRec.discovered = harvested;
+      const badParamMatch = result.error.match(/Unknown parameter '([^']+)'/);
+      if (badParamMatch) {
+        // In verbose mode, harvested.plugin gives us the plugin name.
+        // In sparse mode there's no schema list, but the error still has the
+        // [PluginName] prefix, so failure tracking still works.
+        const pluginName = harvested?.plugin || pluginMemory.extractPluginFromError(result.error);
+        if (pluginName) {
+          pluginMemory.recordFailure(pluginName, badParamMatch[1], 'not a valid parameter');
+        }
+      }
+
+      if (attempt < STE_MAX_RETRIES) {
+        addLog('JARVIS', `Attempt ${attempt + 1} failed — retrying...`, result.error);
+        history.push({ role: 'model', content: code });
+        const freshMem = pluginMemory.asPromptContext();
+        history.push({
+          role: 'user',
+          content: `That code failed with error: ${result.error}\n\nThe error reveals the correct parameter names. Use them exactly.${freshMem}\nTry again.`
+        });
+      } else {
+        addLog('JARVIS', `Failed after ${STE_MAX_RETRIES + 1} attempts.`, result.error);
+      }
+
+    } catch(err) {
+      attemptRec.error = 'Request: ' + err.message;
+      addLog('JARVIS', `Request failed: ${err.message}`, null);
+      renderSteTrace();
+      return;
+    }
+  }
+  renderSteTrace();
+}
+
+// ─────────────────────────────────────────────
+// SUBJECTIVE PATH — now also goes through pluginSetParam
+// ─────────────────────────────────────────────
+async function processSubjectiveCmd(cmd) {
+  const url = geminiUrl();
+  if (!url) {
+    if (!ensureApiKey()) {
+      addLog('JARVIS', 'No API key set. Click 🔑 KEY in the topbar.', null);
+      return;
+    }
+  }
+
+  const state = getProjectState();
+  const memContext = pluginMemory.asPromptContext();
+
+  let history = [{
+    role: 'user',
+    content: cmd + `\n\nCURRENT PROJECT STATE:\n${JSON.stringify(state, null, 2)}` + memContext
+  }];
+
+  const trace = { cmd, attempts: [], startedAt: Date.now(), path: 'subjective' };
+  lastSteTrace = trace;
+
+  for (let attempt = 0; attempt <= STE_MAX_RETRIES; attempt++) {
+    const attemptRec = { n: attempt + 1, code: null, error: null, discovered: null, ok: false };
+    trace.attempts.push(attemptRec);
+
+    try {
+      const response = await fetch(
+        geminiUrl(),
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            system_instruction: { parts: [{ text: JARVIS_SYSTEM_PROMPT }] },
+            contents: history.map(m => ({ role: m.role === 'model' ? 'model' : 'user', parts: [{ text: m.content }] })),
+            generationConfig: { maxOutputTokens: 1000, temperature: 0.2 },
+          }),
+        }
+      );
+
+      const data = await response.json();
+      document.getElementById('jarvis-thinking')?.remove();
+
+      if (data.error) {
+        addLog('JARVIS', `API error: ${data.error.message}`, null);
+        attemptRec.error = 'API: ' + data.error.message;
+        renderSteTrace();
+        return;
+      }
+
+      const rawCode = data.candidates[0].content.parts[0].text.trim();
+      const code = rawCode.replace(/^```[a-z]*\n?/i, '').replace(/\n?```$/i, '').trim();
+      attemptRec.code = code;
+
+      emitCode(`// ── "${cmd}" (attempt ${attempt + 1}) ──\n${code}`);
+
+      const result = executeCode(code);
+
+      if (result.ok) {
+        attemptRec.ok = true;
+        const preview = code.split('\n')[0] + (code.split('\n').length > 1 ? ` (+${code.split('\n').length - 1} more)` : '');
+        const label = attempt > 0 ? ` (after ${attempt + 1} attempts)` : '';
+        addLog('JARVIS', `Executing${label}`, preview);
+        renderSteTrace();
+        return;
+      }
+
+      attemptRec.error = result.error;
+      const harvested = pluginMemory.harvestSchemaFromError(result.error);
+      if (harvested) attemptRec.discovered = harvested;
+      const badParamMatch = result.error.match(/Unknown parameter '([^']+)'/);
+      if (badParamMatch) {
+        const pluginName = harvested?.plugin || pluginMemory.extractPluginFromError(result.error);
+        if (pluginName) {
+          pluginMemory.recordFailure(pluginName, badParamMatch[1], 'not a valid parameter');
+        }
+      }
+
+      if (attempt < STE_MAX_RETRIES) {
+        addLog('JARVIS', `Attempt ${attempt + 1} failed — retrying...`, result.error);
+        history.push({ role: 'model', content: code });
+        const freshMem = pluginMemory.asPromptContext();
+        history.push({
+          role: 'user',
+          content: `That code failed with: ${result.error}\n\nUse the exact parameter names from the error.${freshMem}\nTry again.`
+        });
+      } else {
+        addLog('JARVIS', `Execution failed after ${STE_MAX_RETRIES + 1} attempts.`, null);
+      }
+
+    } catch(err) {
+      document.getElementById('jarvis-thinking')?.remove();
+      attemptRec.error = 'Request: ' + err.message;
+      addLog('JARVIS', `Request failed: ${err.message}`, null);
+      renderSteTrace();
+      return;
+    }
+  }
+  renderSteTrace();
+}
+</file>
+
+<file path="main.js">
+// ─────────────────────────────────────────────
+// main.js — init sequence and keyboard shortcuts
+// This file MUST load last, after all other scripts.
+// ─────────────────────────────────────────────
+
+// ─────────────────────────────────────────────
+// KEYBOARD SHORTCUTS
+// ─────────────────────────────────────────────
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+  switch(e.key.toLowerCase()) {
+    case 'r': toggleRecord(); break;
+    case ' ': e.preventDefault(); togglePlay(); break;
+    case 'q': manualHit('kick');  break;
+    case 'w': manualHit('snare'); break;
+    case 'e': manualHit('hihat'); break;
+    case 'a': manualHit('clap');  break;
+    case '1': setFocus('kick');   break;
+    case '2': setFocus('snare');  break;
+    case '3': setFocus('hihat');  break;
+    case '4': setFocus('clap');   break;
+    case '0': setFocus('all');    break;
+  }
+});
+
+// Scrub stub — kept for backward compat with any old onclick=scrubPlayhead refs
+function scrubPlayhead(e) { /* no-op */ }
+
+// ─────────────────────────────────────────────
+// INIT
+// ─────────────────────────────────────────────
+pluginMemory.load();
+buildTimeline();
+initSynths();
+setFocus('all');
+updateKeyBtn();
+renderPluginMemory();
+renderSteTrace();
+initSampleDragDrop();
+renderSequencer();
+addLog('JARVIS', 'v0.8 ready. Drag .wav onto pads · Click ▦ Sequencer tab to program patterns · Beatbox + QUANTIZE turns hits into a pattern · Type "kick: 1 0 1 0..." in chat', null);
+addLog('JARVIS', 'Shortcuts: 0=all 1=kick 2=snare 3=hihat 4=clap · R=record · Space=play hits · Q/W/E/A=pads', null);
+emitCode('// Jarvis v0.8 — samples + sequencer + quantize + live code\n// Type setBpm(140) and click LIVE to hear it run as you type');
+</file>
+
+<file path="PATCH_NOTES.md">
+# Jarvis v0.8.1 — patch notes
+
+Drop-in replacement for 8 files. Focuses on: chain-bug repair, transport
+clash, sample retrigger drops, classifier ambiguity, live-mode multi-line,
+slider/UI desync. Does NOT touch Bug A (clap masking), Bug C (beatbox
+detection), or Bug B BAKE — those remain on the priority list.
+
+## File-by-file
+
+### `audio.js`
+- Full FX chain wired at synth init. `synth.chain(eq, filter, compressor,
+  distortion, reverb, gain, Tone.Destination)` — no more lazy splicing.
+- `connectHeavyFx` and `_heavyConnected` removed.
+- Compressor defaults stay at `-24/2` (Option B). To revert to Option A
+  (transparent baseline), change the constructor to
+  `{ threshold: 0, ratio: 1, ... }` here AND the matching defaults in
+  `state.js` (`defaultChannel`) AND `transport.js` (`clearSession` reset).
+- `_initSynthsPromise` added so concurrent `initSynths()` calls (main.js
+  init racing with a user dropping a sample) serialize instead of
+  double-creating synths and leaking the originals.
+- `triggerDrum`'s recording-while-playing path now calls `scheduleAllHits()`
+  alone — previously did `Tone.Transport.cancel(); scheduleAllHits()` which
+  would have killed any active pattern Sequence too.
+- Bug C detection block UNCHANGED.
+
+### `api.js`
+- Removed all 4 `connectHeavyFx(channel)` calls (function no longer exists).
+- `buildApi`: `setBpm`, `toggleMute`, `adjustVol` now wrapped with
+  `codeLog('ok', ...)` lines so LLM-issued versions show ✓ in the
+  code-output panel like every other API call.
+- Comment block added documenting the legacy-setter / plugin-class state
+  drift caveat (still not fixed — design call).
+
+### `samples.js`
+- `triggerChannel` uses `player.restart(time)` instead of `player.start(time)`,
+  with `start()` fallback for older Tone versions. Fixes the "samples drop
+  on every retrigger faster than sample length" bug.
+- Side effect to be aware of: long samples now choke (cut off) on retrigger
+  rather than letting the previous instance ring out. This is the right
+  default for sequencer use; the open per-pad one-shot/loop/choke design
+  question is unchanged.
+
+### `transport.js`
+- `scheduledHitIds` array + `clearScheduledHits()` helper added.
+- `scheduleAllHits` now tracks event IDs and self-clears before re-scheduling
+  (so triggerDrum's "live record while playing" rescheduling works without
+  nuking the pattern).
+- `startPlayback` and `stopPlayback` no longer touch Tone.Transport state
+  if `patternPlaying` is true — they only manage their own scheduled hits.
+- `clearSession` resets BPM, sensitivity, and per-channel volume slider DOM
+  values + readout text. Previously slider thumbs would stay stuck where
+  the user dragged them while internal state had reset.
+- `setVol`, `setBpm`, `setSens` sync slider DOM when called from code paths
+  (LLM, live mode, manual editor).
+- `clearSession`'s compressor reset still uses `-24/2` (Option B). Revert
+  to `0/1` if you flip to Option A.
+
+### `sequencer.js`
+- `stopPatternPlayback` now also sets `Tone.Transport.loop = false` when
+  hit playback isn't active. Cosmetic consistency with `stopPlayback`.
+
+### `live-code.js`
+- Multi-line statement support. Algorithm: find the last changed line, try
+  parsing it alone via `new Function(block)`. If it doesn't parse, walk
+  backward including earlier lines (up to `LIVE_MAX_LOOKBACK = 15`) until
+  it does, then execute the whole block.
+- `setEQ('kick', {\n highCut: 5000\n})` across 3 lines now fires when the
+  closing brace is the last edit.
+- Snapshot only commits on successful execution — syntax errors mid-typing
+  no longer poison subsequent diffs.
+- Deletion edge case (deleting a line above an unchanged line re-fires the
+  shifted line) NOT fixed — same behavior as before.
+
+### `llm.js`
+- Removed broken `renderPatternAsHits` (BPM-independent `stepDur =
+  TIMELINE_S/16` would have spread 16 steps across 8 bars at 120 BPM).
+  Comment placeholder where it lived. Sequencer's pattern playback covers
+  this use case correctly. BAKE replacement is still on the Bug B roadmap.
+- `AMBIGUOUS_KEYWORDS = ['wet', 'dry']` added. Classifier now filters these
+  out of the "is this subjective?" check, so `set kick reverb wet to 25`
+  routes functional (1 LLM call, STE path) instead of subjective (also 1
+  LLM call but via a heavier prompt with full state). `make it wet` still
+  routes subjective.
+- System prompts (STE_SYSTEM_PROMPT, JARVIS_SYSTEM_PROMPT) preserved
+  verbatim.
+
+### `index.html`
+- Version label `V0.8` → `V0.8.1`. Title `v0.8` → `v0.8.1`.
+- Code editor placeholder text updated from `// Jarvis v0.6` to
+  `// Jarvis v0.8.1` and a pluginSetParam example block added.
+- Slider IDs added: `bpmSlider`, `sensSlider`, `volKickSlider`,
+  `volSnareSlider`, `volHihatSlider`, `volClapSlider`. **Critical** for the
+  transport.js patches above to actually do anything — without these IDs
+  the slider-sync code silently no-ops via null check.
+- Static `<div id="playheadLine">` removed from `tracksContainer`. It was
+  always being nuked by `buildTimeline()`'s `innerHTML=''`; the dynamically
+  recreated one is the live one.
+
+## What this patch deliberately does NOT fix
+
+- **Bug A** (clap masking by snare/kick) — needs the spectral-masking work
+  documented in handoff_2 (kick lockout window, snare/clap sequential
+  pattern requirement, residual-energy gating). Separate effort.
+- **Bug C** (beatbox detection across the board) — the AGC constraints,
+  closure-local `prevOverallEnergy` lift, recalibrated `getOverallEnergy`,
+  `BANDS` retuning, and the per-band level meter UI. Largest open work
+  item; full plan in handoff_2.
+- **Bug B BAKE** — the "freeze pattern playback into hitLog so timeline
+  shows it and EQ-of-bus / mixdown work" feature is still pending. The
+  removal of the broken `renderPatternAsHits` is housekeeping; BAKE is
+  still to-be-built.
+- **State drift between legacy setters and plugin classes** —
+  `setEQ('kick', { highCut })` writes to `node.filter.frequency` and
+  AbletonEQ8's `Band8_Frequency` writes to the same place. Both also write
+  to disjoint `projectState` fields. Mixing the two will silently diverge.
+  The LLM is told to use `pluginSetParam` exclusively; legacy setters are
+  reachable from the manual editor / sliders. Long-term fix: deprecate the
+  legacy setters or have them route through the plugin path. Marked as
+  comment in `api.js`.
+- **Live-code deletion edge case** — see live-code.js notes.
+- **Speech recognition number-word normalization** — "set bpm to one
+  twenty" still doesn't parse. Defer until detection lands.
+- **Sample save/persistence across reloads** — known gap.
+- **Per-pad one-shot/loop/choke option** — design question still open.
+
+## How to test
+
+See the test plan in the chat reply that accompanies this patch. The
+priority items are:
+
+1. Chain bug verification (the headline) — `set kick reverb mix to 50`
+   must now actually be audible.
+2. Transport clash — start pattern, start hit playback, stop hits, pattern
+   keeps playing.
+3. Sample retrigger — long sample on every 16th step at 120 BPM, every
+   step fires.
+
+## Compressor default decision (Option B, `-24/2`)
+
+Tradeoff:
+- **Option B** (chosen): all four channels have light always-on compression
+  (~6 ms lookahead latency uniformly applied, ratio 2:1 on transients above
+  -24 dBFS). Single-param compressor commands like `set kick comp threshold
+  to -30` audibly do something. Closer to v0.7-post-first-comp-command
+  baseline.
+- **Option A** (one-line revert): comp at `0/1` neutral. Untouched baseline,
+  but single-param threshold/ratio commands appear silent until both are
+  set. Cleaner conceptually.
+
+If you want Option A, change three places:
+1. `audio.js` `createFxChain`: `new Tone.Compressor({ threshold: 0, ratio: 1, ...})`
+2. `state.js` `defaultChannel.compressor`: `{ attack: 10, release: 100, ratio: 1, threshold: 0 }`
+3. `transport.js` `clearSession`'s compressor reset block: matching values.
+</file>
+
+<file path="plugin-memory.js">
+// ─────────────────────────────────────────────
+// plugin-memory.js — STE plugin memory
+// Persists successful/failed parameter discoveries across sessions
+// so the STE loop doesn't re-explore from scratch each time.
+// This is the piece that turns "retry on error" into actual STE.
+// ─────────────────────────────────────────────
+
+const pluginMemory = {
+  // pluginName (e.g. "ValhallaRoom") → { known, failed, schemaHint }
+  data: {},
+
+  _init(pluginName) {
+    if (!this.data[pluginName]) {
+      this.data[pluginName] = { known: {}, failed: {}, schemaHint: [] };
+    }
+    return this.data[pluginName];
+  },
+
+  recordSuccess(pluginName, paramName, value) {
+    const m = this._init(pluginName);
+    m.known[paramName] = value;
+    delete m.failed[paramName];
+    this.persist();
+    renderPluginMemory();
+  },
+
+  recordFailure(pluginName, paramName, reason) {
+    const m = this._init(pluginName);
+    m.failed[paramName] = reason;
+    this.persist();
+    renderPluginMemory();
+  },
+
+  // Extract just the plugin name from an error like "[ValhallaRoom] ..."
+  // Used in sparse mode where there's no schema list to harvest, but we still
+  // know which plugin rejected the param so we can record the failure.
+  extractPluginFromError(errMsg) {
+    const m = errMsg.match(/^\[([^\]]+)\]/);
+    return m ? m[1] : null;
+  },
+
+  // When an error message reveals the available parameter list, harvest it.
+  // This is the key STE insight: use the environment's error signal as training data.
+  harvestSchemaFromError(errMsg) {
+    const pluginMatch = errMsg.match(/^\[([^\]]+)\]/);
+    const listMatch = errMsg.match(/Available parameters?:\s*([^.]+?)(?:\.|$)/i);
+    if (pluginMatch && listMatch) {
+      const name = pluginMatch[1];
+      const params = listMatch[1].split(',').map(s => s.trim()).filter(Boolean);
+      const m = this._init(name);
+      m.schemaHint = [...new Set([...m.schemaHint, ...params])];
+      this.persist();
+      renderPluginMemory();
+      return { plugin: name, params };
+    }
+    return null;
+  },
+
+  // Produce a compact summary to inject into STE prompts
+  asPromptContext() {
+    const lines = [];
+    for (const [plugin, m] of Object.entries(this.data)) {
+      const known = Object.keys(m.known);
+      const failed = Object.keys(m.failed);
+      const hint = m.schemaHint;
+      if (known.length === 0 && failed.length === 0 && hint.length === 0) continue;
+      let line = `  ${plugin}:`;
+      if (known.length) line += ` known=[${known.join(', ')}]`;
+      if (hint.length) {
+        const extra = hint.filter(p => !m.known[p]);
+        if (extra.length) line += ` available=[${extra.join(', ')}]`;
+      }
+      if (failed.length) line += ` DO_NOT_USE=[${failed.join(', ')}]`;
+      lines.push(line);
+    }
+    return lines.length ? `\n\nPLUGIN MEMORY (from prior successful calls in this session):\n${lines.join('\n')}\nUse these exact names — they are confirmed to work.` : '';
+  },
+
+  persist() {
+    try { sessionStorage.setItem('JARVIS_PLUGIN_MEMORY', JSON.stringify(this.data)); } catch(e) {}
+  },
+
+  load() {
+    try {
+      const raw = sessionStorage.getItem('JARVIS_PLUGIN_MEMORY');
+      if (raw) this.data = JSON.parse(raw);
+    } catch(e) { this.data = {}; }
+  },
+
+  reset() {
+    this.data = {};
+    sessionStorage.removeItem('JARVIS_PLUGIN_MEMORY');
+    renderPluginMemory();
+    showToast('Plugin memory cleared');
+  },
+};
+</file>
+
+<file path="plugins.js">
+// ─────────────────────────────────────────────
+// plugins.js — simulated plugin stubs
+// These model real plugins with their actual parameter names.
+// Internally they map to the Tone.js nodes. The STE exploration
+// loop must discover the correct parameter names through errors.
+// ─────────────────────────────────────────────
+
+class PluginStub {
+  constructor(name, schema, channel) {
+    this._name = name;
+    this._schema = schema;
+    this._channel = channel;
+    this._values = {};
+    for (const [k, v] of Object.entries(schema)) {
+      this._values[k] = v.default;
+    }
+  }
+  getParams() { return { plugin: this._name, channel: this._channel, params: { ...this._values } }; }
+  setParam(name, value) {
+    if (!(name in this._schema)) {
+      // STE_DISCOVERY_MODE controls how much help the error gives the LLM.
+      //   'verbose' (default): error lists all available parameter names — fast, lookup-style
+      //   'sparse'           : error only says the name is wrong — forces real exploration
+      // Set in config.js. The mode is visible in the STE Trace UI for demos and eval.
+      if (typeof STE_DISCOVERY_MODE !== 'undefined' && STE_DISCOVERY_MODE === 'sparse') {
+        throw new Error(`[${this._name}] Unknown parameter '${name}'. Try a different name.`);
+      }
+      const available = Object.keys(this._schema).join(', ');
+      throw new Error(`[${this._name}] Unknown parameter '${name}'. Available parameters: ${available}`);
+    }
+    const spec = this._schema[name];
+    if (spec.type === 'enum') {
+      if (!spec.options.includes(value)) {
+        if (typeof STE_DISCOVERY_MODE !== 'undefined' && STE_DISCOVERY_MODE === 'sparse') {
+          throw new Error(`[${this._name}] Invalid value '${value}' for '${name}'. Try a different value.`);
+        }
+        throw new Error(`[${this._name}] Invalid value '${value}' for '${name}'. Options: ${spec.options.join(', ')}`);
+      }
+    } else if (spec.type === 'bool') {
+      if (typeof value !== 'boolean') throw new Error(`[${this._name}] '${name}' must be boolean (true/false)`);
+    } else {
+      if (typeof value !== 'number') throw new Error(`[${this._name}] '${name}' must be a number`);
+      if (value < spec.min || value > spec.max) {
+        // Range errors stay verbose in both modes — without the bound, the LLM can't
+        // recover (random retry within ±50% is not exploration, it's chance).
+        // The mode toggle is about parameter-name discovery, not value-range discovery.
+        throw new Error(`[${this._name}] '${name}' out of range. Must be ${spec.min}–${spec.max} ${spec.unit || ''}`);
+      }
+    }
+    this._values[name] = value;
+    this._applyToTone(name, value);
+    return { ok: true, param: name, value };
+  }
+  _applyToTone(name, value) { /* override in subclass */ }
+}
+
+// --- ValhallaRoom (reverb) ---
+const VALHALLA_SCHEMA = {
+  Mix:        { min: 0, max: 100, default: 0,     unit: '%',  type: 'number' },
+  PreDelay:   { min: 0, max: 500, default: 20,    unit: 'ms', type: 'number' },
+  DecayTime:  { min: 0.1, max: 10, default: 1.5,  unit: 's',  type: 'number' },
+  Size:       { min: 0, max: 100, default: 50,    unit: '%',  type: 'number' },
+  HiCut:      { min: 500, max: 20000, default: 12000, unit: 'Hz', type: 'number' },
+  Dampening:  { min: 0, max: 100, default: 50,    unit: '%',  type: 'number' },
+  Depth:      { min: 0, max: 100, default: 30,    unit: '%',  type: 'number' },
+};
+class ValhallaRoom extends PluginStub {
+  constructor(ch) { super('ValhallaRoom', VALHALLA_SCHEMA, ch); }
+  _applyToTone(name, value) {
+    const nodes = toneNodes[this._channel];
+    if (!nodes) return;
+    switch (name) {
+      case 'Mix':       nodes.reverb.wet.value = value / 100; break;
+      case 'DecayTime':
+      case 'Size':      nodes.reverb.roomSize.value = clamp(this._values.Size / 100 * 0.5 + (this._values.DecayTime / 10) * 0.5, 0, 1); break;
+      case 'HiCut':
+      case 'Dampening': nodes.reverb.dampening = clamp(this._values.Dampening / 100 * 10000 + (20000 - this._values.HiCut) * 0.5, 200, 15000); break;
+    }
+  }
+}
+
+// --- FabFilter Pro-C (compressor) ---
+const PROPC_SCHEMA = {
+  Threshold:  { min: -60, max: 0,    default: -24,  unit: 'dB', type: 'number' },
+  Ratio:      { min: 1,   max: 100,  default: 2,    unit: ':1', type: 'number' },
+  Attack:     { min: 0.005, max: 250, default: 10,  unit: 'ms', type: 'number' },
+  Release:    { min: 1,   max: 2500, default: 250,  unit: 'ms', type: 'number' },
+  Knee:       { min: 0,   max: 72,   default: 12,   unit: 'dB', type: 'number' },
+  Range:      { min: -60, max: 0,    default: -60,  unit: 'dB', type: 'number' },
+  Lookahead:  { min: 0,   max: 20,   default: 0,    unit: 'ms', type: 'number' },
+  Hold:       { min: 0,   max: 500,  default: 0,    unit: 'ms', type: 'number' },
+  WetGain:    { min: -12, max: 36,   default: 0,    unit: 'dB', type: 'number' },
+  Style:      { type: 'enum', default: 'Clean', options: ['Clean','Classic','Opto','Vocal','Mastering','Bus','Punch','Pumping'] },
+};
+class FabFilterProC extends PluginStub {
+  constructor(ch) { super('FabFilter Pro-C', PROPC_SCHEMA, ch); }
+  _applyToTone(name, value) {
+    const nodes = toneNodes[this._channel];
+    if (!nodes) return;
+    switch (name) {
+      case 'Threshold': nodes.compressor.threshold.value = value; break;
+      case 'Ratio':     nodes.compressor.ratio.value = Math.min(value, 20); break;
+      case 'Attack':    nodes.compressor.attack.value = value / 1000; break;
+      case 'Release':   nodes.compressor.release.value = value / 1000; break;
+      // Knee, Range, Lookahead, Hold, WetGain, Style — stored in state but
+      // Tone.Compressor doesn't support them. Values tracked for projectState.
+    }
+  }
+}
+
+// --- Soundtoys Decapitator (saturation/distortion) ---
+const DECAP_SCHEMA = {
+  Drive:    { min: 0, max: 100, default: 0,     unit: '%',  type: 'number' },
+  Style:    { type: 'enum', default: 'A', options: ['A','E','N','T','P'] },
+  Tone:     { min: 0, max: 100, default: 50,    unit: '%',  type: 'number' },
+  LowCut:   { min: 20, max: 2000, default: 20,  unit: 'Hz', type: 'number' },
+  HighCut:  { min: 1000, max: 20000, default: 20000, unit: 'Hz', type: 'number' },
+  Punish:   { type: 'bool', default: false },
+  Steep:    { type: 'bool', default: false },
+  Thump:    { type: 'bool', default: false },
+  Output:   { min: -60, max: 0, default: 0,     unit: 'dB', type: 'number' },
+  Mix:      { min: 0, max: 100, default: 100,   unit: '%',  type: 'number' },
+};
+class Decapitator extends PluginStub {
+  constructor(ch) { super('Decapitator', DECAP_SCHEMA, ch); }
+  _applyToTone(name, value) {
+    const nodes = toneNodes[this._channel];
+    if (!nodes) return;
+    switch (name) {
+      case 'Drive':
+        const driveNorm = value / 100;
+        const punishBoost = this._values.Punish ? 0.3 : 0;
+        nodes.distortion.distortion = clamp(driveNorm + punishBoost, 0, 1);
+        break;
+      case 'Punish':
+        nodes.distortion.distortion = clamp(this._values.Drive / 100 + (value ? 0.3 : 0), 0, 1);
+        break;
+      case 'Mix':    nodes.distortion.wet.value = value / 100; break;
+      case 'HighCut': nodes.filter.frequency.value = value; break;
+    }
+  }
+}
+
+// --- Ableton EQ Eight ---
+const EQ8_BAND_TYPES = ['LowCut','LowShelf','Bell','Notch','HighShelf','HighCut'];
+const EQ8_SCHEMA = {};
+for (let i = 1; i <= 8; i++) {
+  EQ8_SCHEMA[`Band${i}_Frequency`] = { min: 20, max: 20000, default: [30,200,500,1000,2000,5000,10000,18000][i-1], unit:'Hz', type:'number' };
+  EQ8_SCHEMA[`Band${i}_Gain`]      = { min: -15, max: 15, default: 0, unit:'dB', type:'number' };
+  EQ8_SCHEMA[`Band${i}_Q`]         = { min: 0.1, max: 18, default: 0.71, unit:'', type:'number' };
+  EQ8_SCHEMA[`Band${i}_Type`]      = { type:'enum', default: i===1?'LowCut':i===8?'HighCut':'Bell', options: EQ8_BAND_TYPES };
+  EQ8_SCHEMA[`Band${i}_On`]        = { type:'bool', default: i <= 3 || i === 8 };
+}
+EQ8_SCHEMA['Scale']  = { min: 0, max: 200, default: 100, unit: '%', type: 'number' };
+EQ8_SCHEMA['Output'] = { min: -15, max: 15, default: 0, unit: 'dB', type: 'number' };
+
+class AbletonEQ8 extends PluginStub {
+  constructor(ch) { super('Ableton EQ Eight', EQ8_SCHEMA, ch); }
+  _applyToTone(name, value) {
+    const nodes = toneNodes[this._channel];
+    if (!nodes) return;
+    const scale = (this._values.Scale || 100) / 100;
+    if (name === 'Band2_Gain')      nodes.eq.low.value  = this._values.Band2_Gain * scale;
+    if (name === 'Band4_Gain')      nodes.eq.mid.value  = this._values.Band4_Gain * scale;
+    if (name === 'Band7_Gain')      nodes.eq.high.value = this._values.Band7_Gain * scale;
+    if (name === 'Band8_Frequency') nodes.filter.frequency.value = this._values.Band8_Frequency;
+    if (name === 'Scale') {
+      nodes.eq.low.value  = this._values.Band2_Gain * scale;
+      nodes.eq.mid.value  = this._values.Band4_Gain * scale;
+      nodes.eq.high.value = this._values.Band7_Gain * scale;
+    }
+  }
+}
+
+// Map from user-facing plugin type → real plugin class name
+const PLUGIN_TYPE_TO_NAME = {
+  reverb: 'ValhallaRoom',
+  compressor: 'FabFilter Pro-C',
+  saturation: 'Decapitator',
+  eq: 'Ableton EQ Eight',
+};
+
+// Plugin instances per channel (initialized in initSynths)
+const plugins = {};
+
+function initPlugins() {
+  TRACKS.forEach(ch => {
+    plugins[ch] = {
+      reverb:     new ValhallaRoom(ch),
+      compressor: new FabFilterProC(ch),
+      saturation: new Decapitator(ch),
+      eq:         new AbletonEQ8(ch),
+    };
+  });
+  projectState.plugins = {};
+  TRACKS.forEach(ch => {
+    projectState.plugins[ch] = {
+      reverb:     plugins[ch].reverb.getParams(),
+      compressor: plugins[ch].compressor.getParams(),
+      saturation: plugins[ch].saturation.getParams(),
+      eq:         plugins[ch].eq.getParams(),
+    };
+  });
+}
+
+// Plugin API — what the STE loop calls
+function pluginSetParam(channel, pluginType, paramName, value) {
+  if (!plugins[channel]) throw new Error(`Unknown channel '${channel}'. Available: ${TRACKS.join(', ')}`);
+  if (!plugins[channel][pluginType]) {
+    const available = Object.keys(plugins[channel]).join(', ');
+    throw new Error(`Unknown plugin type '${pluginType}' on ${channel}. Available: ${available}`);
+  }
+  const result = plugins[channel][pluginType].setParam(paramName, value);
+  projectState.plugins[channel][pluginType] = plugins[channel][pluginType].getParams();
+  pluginMemory.recordSuccess(plugins[channel][pluginType]._name, paramName, value);
+  return result;
+}
+
+function pluginGetParams(channel, pluginType) {
+  if (!plugins[channel]) throw new Error(`Unknown channel '${channel}'. Available: ${TRACKS.join(', ')}`);
+  if (!plugins[channel][pluginType]) {
+    const available = Object.keys(plugins[channel]).join(', ');
+    throw new Error(`Unknown plugin type '${pluginType}' on ${channel}. Available: ${available}`);
+  }
+  return plugins[channel][pluginType].getParams();
+}
+</file>
+
+<file path="samples.js">
+// ─────────────────────────────────────────────
+// samples.js — per-channel sound source: synth (default) or loaded sample.
+//
+// Each channel has a "source" that can be 'synth' or 'sample'. The plugin
+// chain (EQ, reverb, compressor, etc.) sits downstream of whichever source
+// is active, so all parameter commands keep working regardless of source.
+//
+// Loading: drag-drop a WAV/MP3/OGG file onto a pad. Decoded into a Tone.Player
+// which feeds into the same FX chain entry point the synth was using.
+//
+// v0.8.1 retrigger fix
+//   triggerChannel now uses Tone.Player.restart() instead of start(), so
+//   rapid retriggers (e.g. 16th-note sequencer at 120 BPM = 125 ms/step
+//   with samples longer than 125 ms) cut off the previous instance and
+//   start fresh, instead of silently dropping via try/catch. Side effect:
+//   long samples no longer ring out across step boundaries — they choke.
+//   This is the right default for sequencer use; if you want ringout
+//   behavior, that's the open one-shot/loop/choke design question in
+//   CHANGELOG.
+// ─────────────────────────────────────────────
+
+// Per-channel source state. Default: every channel uses its synth.
+const channelSource = {
+  kick:  { mode: 'synth', sampleName: null, player: null, buffer: null },
+  snare: { mode: 'synth', sampleName: null, player: null, buffer: null },
+  hihat: { mode: 'synth', sampleName: null, player: null, buffer: null },
+  clap:  { mode: 'synth', sampleName: null, player: null, buffer: null },
+};
+
+// Load a sample from a File object onto a channel.
+async function loadSampleFromFile(channel, file) {
+  if (!TRACKS.includes(channel)) {
+    addLog('JARVIS', `Unknown channel: ${channel}`, null);
+    return false;
+  }
+  if (!synthsReady) {
+    await initSynths();
+  }
+
+  try {
+    const arrayBuf = await file.arrayBuffer();
+    const audioBuf = await Tone.context.decodeAudioData(arrayBuf);
+    return loadSampleFromBuffer(channel, audioBuf, file.name);
+  } catch (err) {
+    addLog('JARVIS', `Failed to load sample: ${err.message}`, null);
+    showToast('Sample load failed');
+    return false;
+  }
+}
+
+// Load from an already-decoded AudioBuffer (used by future auto-fetch / separation paths).
+function loadSampleFromBuffer(channel, audioBuffer, displayName = 'sample') {
+  const src = channelSource[channel];
+  const nodes = toneNodes[channel];
+  if (!nodes) return false;
+
+  // Stop and disconnect existing player if any
+  if (src.player) {
+    try { src.player.stop(); src.player.disconnect(); src.player.dispose(); } catch(e) {}
+    src.player = null;
+  }
+
+  // Create new player. Tone.Player accepts an AudioBuffer wrapped as Tone.ToneAudioBuffer.
+  const toneBuf = new Tone.ToneAudioBuffer(audioBuffer);
+  const player = new Tone.Player({ url: toneBuf, autostart: false, fadeOut: 0.01 });
+
+  // Wire into the same FX chain entry point as the synth.
+  // The synth's first downstream node is the EQ. We connect player → EQ instead.
+  // Both stay connected; only one fires at a time based on src.mode.
+  player.connect(nodes.eq);
+
+  src.mode = 'sample';
+  src.sampleName = displayName;
+  src.player = player;
+  src.buffer = toneBuf;
+
+  updatePadVisuals(channel);
+  addLog('JARVIS', `Loaded "${displayName}" → ${channel}`, null);
+  emitCode(`// loaded sample: ${channel} = "${displayName}"`);
+  showToast(`${channel.toUpperCase()} ← ${displayName}`);
+  return true;
+}
+
+// Reset a channel back to its synth.
+function resetChannelToSynth(channel) {
+  const src = channelSource[channel];
+  if (src.mode === 'synth') return;
+  if (src.player) {
+    try { src.player.stop(); src.player.disconnect(); src.player.dispose(); } catch(e) {}
+  }
+  src.mode = 'synth';
+  src.sampleName = null;
+  src.player = null;
+  src.buffer = null;
+  updatePadVisuals(channel);
+  addLog('JARVIS', `${channel} reset to synth`, null);
+  emitCode(`resetChannelToSynth('${channel}')`);
+  showToast(`${channel.toUpperCase()} ← synth`);
+}
+
+// Trigger a channel — dispatches to synth or sample based on mode.
+// `time` is optional (Tone.Transport time for scheduled playback).
+function triggerChannel(channel, time) {
+  const src = channelSource[channel];
+  if (src.mode === 'sample' && src.player && src.player.loaded) {
+    // restart() stops current playback (if any) and starts fresh — avoids
+    // the silent-drop problem where Player.start() throws when called on
+    // an already-playing instance and we'd swallow it in catch.
+    try {
+      if (time !== undefined) src.player.restart(time);
+      else src.player.restart();
+    } catch(e) {
+      // Fallback for Tone versions without restart() — try plain start()
+      try {
+        if (time !== undefined) src.player.start(time);
+        else src.player.start();
+      } catch(e2) { /* truly silent failure — give up on this trigger */ }
+    }
+    return true;
+  }
+  return false; // caller falls back to synth
+}
+
+// Visual indicator on the pad — small badge showing sample name when loaded.
+function updatePadVisuals(channel) {
+  const padId = 'pad' + channel[0].toUpperCase() + channel.slice(1);
+  const pad = document.getElementById(padId);
+  if (!pad) return;
+
+  const src = channelSource[channel];
+  let badge = pad.querySelector('.sample-badge');
+
+  if (src.mode === 'sample') {
+    if (!badge) {
+      badge = document.createElement('div');
+      badge.className = 'sample-badge';
+      pad.appendChild(badge);
+    }
+    // Show truncated filename
+    const short = src.sampleName.length > 14 ? src.sampleName.slice(0, 12) + '…' : src.sampleName;
+    badge.textContent = '◆ ' + short;
+    badge.title = src.sampleName + ' (right-click pad to reset)';
+    pad.classList.add('has-sample');
+  } else {
+    if (badge) badge.remove();
+    pad.classList.remove('has-sample');
+  }
+}
+
+// ─────────────────────────────────────────────
+// Drag-drop wiring — attached to each pad in main.js after init.
+// ─────────────────────────────────────────────
+function initSampleDragDrop() {
+  TRACKS.forEach(channel => {
+    const padId = 'pad' + channel[0].toUpperCase() + channel.slice(1);
+    const pad = document.getElementById(padId);
+    if (!pad) return;
+
+    pad.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      pad.classList.add('drag-over');
+    });
+
+    pad.addEventListener('dragleave', (e) => {
+      pad.classList.remove('drag-over');
+    });
+
+    pad.addEventListener('drop', async (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      pad.classList.remove('drag-over');
+
+      const files = e.dataTransfer.files;
+      if (!files || files.length === 0) return;
+      const file = files[0];
+
+      // Accept common audio formats
+      if (!/\.(wav|mp3|ogg|m4a|flac)$/i.test(file.name)) {
+        showToast('Drop a .wav, .mp3, .ogg, .m4a, or .flac');
+        return;
+      }
+      await loadSampleFromFile(channel, file);
+    });
+
+    // Right-click to reset to synth
+    pad.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      if (channelSource[channel].mode === 'sample') {
+        resetChannelToSynth(channel);
+      }
+    });
+  });
+
+  addLog('JARVIS', 'Drag a .wav onto any pad to load it as that channel\'s sound. Right-click pad to reset to synth.', null);
+}
+</file>
+
+<file path="sequencer.js">
+// ─────────────────────────────────────────────
+// sequencer.js — 1-bar step sequencer
+//
+// State model: each channel has a 16-step pattern array (already in
+// projectState.channels[ch].pattern). The sequencer renders a clickable
+// grid for each channel and schedules pattern playback synced to BPM.
+//
+// Lives ALONGSIDE the existing free-time hit log. Both can play together:
+// the hitLog plays once-through, the pattern loops every bar.
+//
+// v0.8.1 change: stopPatternPlayback now also clears Tone.Transport.loop
+// if hit playback isn't using it (previously left it true, which was
+// harmless but inconsistent with stopPlayback's behavior).
+// ─────────────────────────────────────────────
+
+let patternPlaying = false;
+let patternLoopId = null;
+
+// Toggle a single step in a channel's pattern
+function toggleStep(channel, stepIdx) {
+  if (!projectState.channels[channel]) return;
+  const pat = projectState.channels[channel].pattern;
+  pat[stepIdx] = pat[stepIdx] ? 0 : 1;
+  updateStepCell(channel, stepIdx);
+  emitCode(`// step ${stepIdx} on ${channel}: ${pat[stepIdx] ? 'on' : 'off'}`);
+}
+
+// Set entire pattern (used by binary entry, quantize, voice cmds)
+function setPatternForChannel(channel, steps) {
+  if (!projectState.channels[channel]) return;
+  if (!Array.isArray(steps) || steps.length !== 16) return;
+  projectState.channels[channel].pattern = steps.map(s => s ? 1 : 0);
+  renderSequencerRow(channel);
+}
+
+// Clear a channel's pattern
+function clearPattern(channel) {
+  if (!projectState.channels[channel]) return;
+  projectState.channels[channel].pattern = new Array(16).fill(0);
+  renderSequencerRow(channel);
+  emitCode(`clearPattern('${channel}')`);
+}
+
+// ─────────────────────────────────────────────
+// RENDER — builds the grid into #sequencerArea
+// ─────────────────────────────────────────────
+function renderSequencer() {
+  const area = document.getElementById('sequencerArea');
+  if (!area) return;
+  area.innerHTML = '';
+
+  TRACKS.forEach(channel => {
+    const row = document.createElement('div');
+    row.className = 'seq-row';
+    row.id = `seq-row-${channel}`;
+
+    const label = document.createElement('div');
+    label.className = 'seq-label';
+    label.style.color = COLORS[channel];
+    label.textContent = channel.toUpperCase();
+    row.appendChild(label);
+
+    const cells = document.createElement('div');
+    cells.className = 'seq-cells';
+    cells.id = `seq-cells-${channel}`;
+
+    for (let i = 0; i < 16; i++) {
+      const cell = document.createElement('div');
+      cell.className = 'seq-cell';
+      cell.dataset.channel = channel;
+      cell.dataset.step = i;
+      // Visual emphasis on beat 1 of each quarter
+      if (i % 4 === 0) cell.classList.add('seq-beat');
+      cell.addEventListener('click', () => toggleStep(channel, i));
+      cells.appendChild(cell);
+    }
+    row.appendChild(cells);
+
+    const clearBtn = document.createElement('button');
+    clearBtn.className = 'seq-clear-btn';
+    clearBtn.textContent = '⌫';
+    clearBtn.title = `Clear ${channel} pattern`;
+    clearBtn.addEventListener('click', () => clearPattern(channel));
+    row.appendChild(clearBtn);
+
+    area.appendChild(row);
+    renderSequencerRow(channel);
+  });
+}
+
+// Update visual state of all cells in a channel's row
+function renderSequencerRow(channel) {
+  const pat = projectState.channels[channel]?.pattern;
+  if (!pat) return;
+  for (let i = 0; i < 16; i++) {
+    updateStepCell(channel, i);
+  }
+}
+
+function updateStepCell(channel, stepIdx) {
+  const cells = document.getElementById(`seq-cells-${channel}`);
+  if (!cells) return;
+  const cell = cells.children[stepIdx];
+  if (!cell) return;
+  const on = projectState.channels[channel].pattern[stepIdx];
+  cell.classList.toggle('on', !!on);
+  cell.style.background = on ? COLORS[channel] : '';
+}
+
+// Highlight current step during playback (called from scheduler)
+function highlightCurrentStep(stepIdx) {
+  document.querySelectorAll('.seq-cell.playing').forEach(c => c.classList.remove('playing'));
+  TRACKS.forEach(channel => {
+    const cells = document.getElementById(`seq-cells-${channel}`);
+    if (cells && cells.children[stepIdx]) {
+      cells.children[stepIdx].classList.add('playing');
+    }
+  });
+}
+
+// ─────────────────────────────────────────────
+// PATTERN PLAYBACK — uses Tone.Sequence for tempo-synced 16-step loops
+// ─────────────────────────────────────────────
+function startPatternPlayback() {
+  if (patternPlaying) return;
+  if (!synthsReady) { initSynths().then(startPatternPlayback); return; }
+
+  Tone.Transport.bpm.value = bpm;
+
+  // One Sequence per channel. Each fires on its own steps.
+  patternLoopId = new Tone.Sequence((time, stepIdx) => {
+    TRACKS.forEach(channel => {
+      if (muted[channel]) return;
+      const pat = projectState.channels[channel].pattern;
+      if (pat[stepIdx]) {
+        triggerSynthAt(channel, time);
+        // UI flash via Tone.Draw to stay in sync with audio time
+        Tone.getDraw().schedule(() => {
+          const pad = document.getElementById('pad' + channel[0].toUpperCase() + channel.slice(1));
+          if (pad) { pad.classList.add('hit'); setTimeout(() => pad.classList.remove('hit'), 60); }
+        }, time);
+      }
+    });
+    Tone.getDraw().schedule(() => highlightCurrentStep(stepIdx), time);
+  }, [...Array(16).keys()], '16n');
+
+  patternLoopId.start(0);
+  if (Tone.Transport.state !== 'started') Tone.Transport.start('+0.05');
+
+  patternPlaying = true;
+  const btn = document.getElementById('seqPlayBtn');
+  if (btn) { btn.textContent = '⏸ STOP PATTERN'; btn.classList.add('active'); }
+  showToast('Pattern playing');
+}
+
+function stopPatternPlayback() {
+  if (!patternPlaying) return;
+  if (patternLoopId) { patternLoopId.stop(); patternLoopId.dispose(); patternLoopId = null; }
+  // Only stop Transport / reset loop if hit-log playback isn't using it.
+  if (!isPlaying) {
+    Tone.Transport.stop();
+    Tone.Transport.loop = false;
+  }
+  patternPlaying = false;
+  document.querySelectorAll('.seq-cell.playing').forEach(c => c.classList.remove('playing'));
+  const btn = document.getElementById('seqPlayBtn');
+  if (btn) { btn.textContent = '▶ PLAY PATTERN'; btn.classList.remove('active'); }
+}
+
+function togglePatternPlayback() {
+  if (patternPlaying) stopPatternPlayback();
+  else startPatternPlayback();
+}
+
+// ─────────────────────────────────────────────
+// QUANTIZE — turns hitLog (free-time hits) into a 16-step pattern.
+// This is the "hum/beatbox a rhythm and turn it into a sequencer pattern"
+// feature. Takes hits from the first bar's worth of recording and snaps
+// each one to the nearest 16th note.
+// ─────────────────────────────────────────────
+function quantizeChannelToPattern(channel) {
+  const hits = hitLog[channel] || [];
+  if (hits.length === 0) {
+    addLog('JARVIS', `No ${channel} hits to quantize. Record some first.`, null);
+    return false;
+  }
+
+  // Bar duration at current BPM. 4 beats per bar, 60/bpm seconds per beat.
+  const beatSec = 60 / bpm;
+  const barSec = beatSec * 4;
+  const stepSec = barSec / 16;
+
+  // Take all hits and fold them into a single bar (mod barSec).
+  // For typical recordings (the user beatboxed for 4-8 bars), this captures
+  // the recurring rhythm pattern.
+  const pattern = new Array(16).fill(0);
+  for (const t of hits) {
+    const tInBar = ((t % barSec) + barSec) % barSec;
+    const stepIdx = Math.round(tInBar / stepSec) % 16;
+    pattern[stepIdx] = 1;
+  }
+
+  setPatternForChannel(channel, pattern);
+  addLog('JARVIS', `Quantized ${hits.length} ${channel} hits → ${pattern.join('')}`, null);
+  emitCode(`// quantized ${channel}: ${pattern.join('')}`);
+  showToast(`${channel.toUpperCase()} quantized`);
+  return true;
+}
+
+function quantizeAllToPattern() {
+  let any = false;
+  TRACKS.forEach(ch => {
+    if ((hitLog[ch] || []).length > 0) {
+      quantizeChannelToPattern(ch);
+      any = true;
+    }
+  });
+  if (!any) addLog('JARVIS', 'No hits recorded yet. Beatbox a rhythm first, then click QUANTIZE.', null);
+}
+</file>
+
+<file path="state.js">
+// ─────────────────────────────────────────────
+// state.js — global state, constants, shared utilities
+// ─────────────────────────────────────────────
+
+// Session-scoped flags
+let audioCtx = null, analyser = null, micStream = null;
+let animFrameId = null, detectIntervalId = null;
+let isRecording = false, isPlaying = false;
+let recordingPaused = false; // v0.8.5: true when stopPlayback ran while BEATBOX was on. Detection short-circuits and triggerDrum won't append to hitLog. Cleared on startPlayback or BEATBOX toggle.
+let sensitivity = 5;
+let bpm = 120;
+let focusMode = 'all'; // 'all' | 'kick' | 'snare' | 'hihat' | 'clap'
+let recordStart = null;
+let voiceEnabled = false;
+let speechRec = null;
+let synthsReady = false;
+
+// Hit logs per channel (timeline positions in seconds)
+const hitLog  = { kick: [], snare: [], hihat: [], clap: [] };
+const lastHit = { kick: 0, snare: 0, hihat: 0, clap: 0 };
+const COOLDOWN = { kick: 130, snare: 110, hihat: 65, clap: 110 };
+const muted    = { kick: false, snare: false, hihat: false, clap: false };
+
+// UI constants
+const COLORS = { kick: '#FF6B35', snare: '#FFD23F', hihat: '#06FFA5', clap: '#7B61FF' };
+const TRACKS = ['kick', 'snare', 'hihat', 'clap'];
+const TIMELINE_S = 16;
+
+// Frequency bands for ALL-mode detection
+const BANDS = {
+  kick:  { low: 50,   high: 160  },
+  snare: { low: 180,  high: 800  },
+  hihat: { low: 7000, high: 18000 },
+  clap:  { low: 900,  high: 4000 },
+};
+
+// Shared utilities
+function clamp(val, min, max) { return Math.min(max, Math.max(min, val)); }
+function volumeToGain(vol) { return Math.pow(clamp(vol, 0, 100) / 100, 1.5); }
+
+// Which instruments to detect given focus mode
+function getActiveInstruments() {
+  return focusMode === 'all' ? TRACKS : [focusMode];
+}
+
+// ─────────────────────────────────────────────
+// Centralized project state (matches jarvis-types.ts)
+// ─────────────────────────────────────────────
+const defaultChannel = () => ({
+  volume: 80, mute: false, solo: false,
+  pattern: [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+  swing: 0.0, velocity: 0.8,
+  eq: { highCut: 20000, lowShelf: 0, midFreq: 1000, midGain: 0 },
+  compressor: { attack: 20, release: 250, ratio: 2, threshold: -24 },
+  reverb: { wet: 0.0, roomSize: 0.5 },
+  distortion: { amount: 0.0, type: 'overdrive' },
+  saturation: { amount: 0.0 },
+  noise: { amount: 0.0 },
+});
+
+const CHANNEL_INIT_VOLS = { kick: 80, snare: 75, hihat: 65, clap: 70 };
+
+const projectState = {
+  bpm: 120,
+  channels: {
+    kick:  { ...defaultChannel(), volume: 80 },
+    snare: { ...defaultChannel(), volume: 75 },
+    hihat: { ...defaultChannel(), volume: 65 },
+    clap:  { ...defaultChannel(), volume: 70 },
+  }
+};
+</file>
+
+<file path="styles.css">
+:root {
+    --lime: #CCFF00;
+    --black: #060608;
+    --dark: #0d0d10;
+    --card: #111116;
+    --border: #1e1e24;
+    --red: #FF4444;
+    --orange: #FF6B35;
+    --purple: #7B61FF;
+    --green: #06FFA5;
+    --yellow: #FFD23F;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    background: var(--black);
+    color: #e0e0e0;
+    font-family: 'Barlow', sans-serif;
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  /* Topbar */
+  .topbar {
+    height: 52px;
+    background: #0a0a0f;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    padding: 0 20px;
+    gap: 16px;
+    flex-shrink: 0;
+  }
+  .logo { font-family: 'Bebas Neue'; font-size: 22px; letter-spacing: 4px; color: var(--lime); }
+  .version { font-family: 'DM Mono'; font-size: 10px; color: #333; letter-spacing: 2px; }
+  .spacer { flex: 1; }
+  .bpm-display { font-family: 'DM Mono'; font-size: 20px; color: #eee; letter-spacing: 3px; }
+  .bpm-label { font-family: 'DM Mono'; font-size: 9px; color: #444; letter-spacing: 2px; margin-left: 4px; }
+  .transport-btn {
+    width: 34px; height: 34px; border-radius: 6px;
+    border: 1px solid var(--border); background: var(--card);
+    color: #aaa; font-size: 13px; cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    transition: all 0.15s;
+  }
+  .transport-btn:hover { border-color: #444; color: #eee; }
+  .transport-btn.active { background: var(--lime); color: var(--black); border-color: var(--lime); }
+  .status-dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: #222; transition: all 0.2s;
+  }
+  .status-dot.recording { background: var(--red); box-shadow: 0 0 8px var(--red); animation: blink 1s infinite; }
+  .status-dot.active { background: var(--lime); box-shadow: 0 0 8px var(--lime); }
+  @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.3} }
+
+  /* Tab bar for bottom panels */
+  .tab-bar {
+    display: flex;
+    gap: 2px;
+    padding: 0 20px;
+    background: #0a0a0f;
+    border-bottom: 1px solid var(--border);
+  }
+  .tab-btn {
+    padding: 8px 16px;
+    background: none; border: none;
+    font-family: 'DM Mono'; font-size: 10px;
+    letter-spacing: 2px; color: #444;
+    cursor: pointer; text-transform: uppercase;
+    border-bottom: 2px solid transparent;
+    transition: all 0.15s;
+  }
+  .tab-btn.active { color: var(--lime); border-bottom-color: var(--lime); }
+
+  /* Main layout */
+  .main { flex: 1; display: flex; overflow: hidden; }
+
+  /* Left panel */
+  .left-panel {
+    width: 220px; flex-shrink: 0;
+    background: #0a0a0f;
+    border-right: 1px solid var(--border);
+    display: flex; flex-direction: column;
+    overflow-y: auto;
+  }
+  .panel-section { padding: 14px 16px; border-bottom: 1px solid var(--border); }
+  .panel-label {
+    font-family: 'DM Mono'; font-size: 9px;
+    color: #444; letter-spacing: 3px;
+    text-transform: uppercase; margin-bottom: 10px;
+  }
+
+  /* ── FOCUSED RECORD MODE ── */
+  .focus-label {
+    font-family: 'DM Mono'; font-size: 9px;
+    color: #555; letter-spacing: 2px; margin-bottom: 8px;
+  }
+  .focus-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 5px;
+    margin-bottom: 10px;
+  }
+  .focus-btn {
+    padding: 9px 4px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--card);
+    color: #666;
+    font-family: 'DM Mono';
+    font-size: 10px;
+    letter-spacing: 1px;
+    cursor: pointer;
+    text-align: center;
+    transition: all 0.15s;
+  }
+  .focus-btn:hover { border-color: #333; color: #aaa; }
+  .focus-btn.selected-kick  { border-color: var(--orange); color: var(--orange); background: rgba(255,107,53,0.1); }
+  .focus-btn.selected-snare { border-color: var(--yellow); color: var(--yellow); background: rgba(255,210,63,0.1); }
+  .focus-btn.selected-hihat { border-color: var(--green);  color: var(--green);  background: rgba(6,255,165,0.1); }
+  .focus-btn.selected-clap  { border-color: var(--purple); color: var(--purple); background: rgba(123,97,255,0.1); }
+  .focus-btn.selected-all   { border-color: var(--lime);   color: var(--lime);   background: rgba(204,255,0,0.08); }
+
+  .record-btn {
+    width: 100%; padding: 14px;
+    border-radius: 8px; border: 2px solid var(--red);
+    background: transparent; color: var(--red);
+    font-family: 'Bebas Neue'; font-size: 20px;
+    letter-spacing: 4px; cursor: pointer;
+    transition: all 0.2s;
+    display: flex; align-items: center; justify-content: center; gap: 10px;
+  }
+  .record-btn:hover { background: rgba(255,68,68,0.1); }
+  .record-btn.recording {
+    background: var(--red); color: white;
+    animation: pulse-btn 1s infinite;
+  }
+  @keyframes pulse-btn { 0%,100%{box-shadow:0 0 0 0 rgba(255,68,68,0.4)} 50%{box-shadow:0 0 0 10px rgba(255,68,68,0)} }
+
+  /* Pads */
+  .pads-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .pad {
+    padding: 10px 8px; border-radius: 6px;
+    border: 1px solid var(--border); background: var(--card);
+    text-align: center; cursor: pointer; transition: all 0.1s;
+    user-select: none;
+  }
+  .pad-icon { font-size: 16px; margin-bottom: 3px; }
+  .pad-name { font-family: 'DM Mono'; font-size: 9px; color: #555; letter-spacing: 1px; }
+  .pad.kick.hit  { background: rgba(255,107,53,0.3); border-color: var(--orange); }
+  .pad.snare.hit { background: rgba(255,210,63,0.3); border-color: var(--yellow); }
+  .pad.hihat.hit { background: rgba(6,255,165,0.3);  border-color: var(--green); }
+  .pad.clap.hit  { background: rgba(123,97,255,0.3); border-color: var(--purple); }
+
+  /* Sliders */
+  .vol-row { display: flex; align-items: center; gap: 8px; margin-bottom: 7px; }
+  .vol-label { font-family: 'DM Mono'; font-size: 9px; color: #555; width: 40px; letter-spacing: 1px; }
+  .vol-val   { font-family: 'DM Mono'; font-size: 9px; color: #444; width: 28px; text-align: right; }
+  .vol-slider {
+    flex: 1; -webkit-appearance: none; height: 3px;
+    border-radius: 2px; background: #1a1a2e; outline: none; cursor: pointer;
+  }
+  .vol-slider::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 12px; height: 12px;
+    border-radius: 50%; background: var(--lime); cursor: pointer;
+  }
+
+  /* Center */
+  .center-area { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+
+  /* Visualizer */
+  .visualizer {
+    height: 80px; background: #0a0a0f;
+    border-bottom: 1px solid var(--border);
+    position: relative; overflow: hidden; flex-shrink: 0;
+  }
+  #waveCanvas { width: 100%; height: 100%; }
+  .vis-label {
+    position: absolute; top: 6px; left: 12px;
+    font-family: 'DM Mono'; font-size: 9px; color: #333; letter-spacing: 2px;
+  }
+  .focus-indicator {
+    position: absolute; top: 6px; right: 12px;
+    font-family: 'DM Mono'; font-size: 10px;
+    padding: 3px 10px; border-radius: 12px;
+    transition: all 0.2s;
+  }
+  .detection-bar {
+    position: absolute; bottom: 6px; right: 12px;
+    display: flex; gap: 5px; align-items: center;
+  }
+  .det-pill {
+    font-family: 'DM Mono'; font-size: 9px;
+    padding: 2px 7px; border-radius: 10px;
+    border: 1px solid #1a1a2e; color: #333;
+    letter-spacing: 1px; transition: all 0.1s;
+  }
+  .det-pill.active { color: var(--lime); border-color: var(--lime); background: rgba(204,255,0,0.1); }
+
+  /* Timeline */
+  .timeline-wrapper { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+  .bar-ruler {
+    height: 26px; background: #0a0a0f;
+    border-bottom: 1px solid var(--border);
+    display: flex; padding-left: 140px; flex-shrink: 0;
+  }
+  .bar-marker {
+    flex: 1; border-left: 1px solid #111;
+    font-family: 'DM Mono'; font-size: 9px;
+    color: #333; padding: 6px 0 0 4px;
+  }
+  .tracks-container { flex: 1; overflow-y: auto; overflow-x: hidden; position: relative; }
+  .track-row { height: 50px; display: flex; border-bottom: 1px solid #0d0d10; position: relative; }
+  .track-info {
+    width: 140px; flex-shrink: 0;
+    display: flex; align-items: center; gap: 8px;
+    padding: 0 10px; border-right: 1px solid var(--border);
+    background: #0a0a0f;
+  }
+  .track-color-bar { width: 3px; height: 30px; border-radius: 2px; flex-shrink: 0; }
+  .track-name { font-size: 12px; font-weight: 700; color: #ccc; }
+  .track-type { font-family: 'DM Mono'; font-size: 8px; color: #444; letter-spacing: 1px; margin-top: 2px; }
+  .track-mute {
+    margin-left: auto; width: 20px; height: 20px;
+    border-radius: 4px; border: 1px solid #222;
+    background: none; color: #444; font-size: 8px;
+    cursor: pointer; font-family: 'DM Mono'; transition: all 0.15s;
+  }
+  .track-mute.muted { border-color: var(--red); color: var(--red); background: rgba(255,68,68,0.1); }
+  .track-clips {
+    flex: 1; position: relative; overflow: hidden;
+    /* Fine grid: 64 divisions (1.5625% each) */
+    background-image: repeating-linear-gradient(
+      90deg,
+      rgba(255,255,255,0.03) 0px,
+      rgba(255,255,255,0.03) 1px,
+      transparent 1px,
+      transparent 1.5625%
+    );
+    background-size: 100% 100%;
+  }
+  /* Medium lines every 4th division (16 total, matching ruler numbers) */
+  .track-clips::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background-image: repeating-linear-gradient(
+      90deg,
+      rgba(255,255,255,0.07) 0px,
+      rgba(255,255,255,0.07) 1px,
+      transparent 1px,
+      transparent 6.25%
+    );
+    background-size: 100% 100%;
+    pointer-events: none;
+    z-index: 1;
+  }
+  /* Strong lines every 16th division (4 bar boundaries) */
+  .track-clips::after {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background-image: repeating-linear-gradient(
+      90deg,
+      rgba(255,255,255,0.13) 0px,
+      rgba(255,255,255,0.13) 1px,
+      transparent 1px,
+      transparent 25%
+    );
+    background-size: 100% 100%;
+    pointer-events: none;
+    z-index: 1;
+  }
+  .hit-marker {
+    position: absolute; top: 8px; bottom: 8px;
+    width: 5px; border-radius: 3px; opacity: 0.9;
+    z-index: 2;
+  }
+
+  /* Bottom panel tabs */
+  .bottom-panel {
+    height: 180px; flex-shrink: 0;
+    border-top: 1px solid var(--border);
+    display: flex; flex-direction: column;
+  }
+  .panel-content { flex: 1; overflow: hidden; display: none; }
+  .panel-content.active { display: flex; }
+
+  /* Code panel */
+  .code-area {
+    flex: 1; display: flex; gap: 0; overflow: hidden;
+  }
+  .code-editor-wrap {
+    flex: 1; display: flex; flex-direction: column;
+    border-right: 1px solid var(--border);
+  }
+  .code-editor {
+    flex: 1; background: #07070b;
+    border: none; outline: none; resize: none;
+    font-family: 'DM Mono'; font-size: 12px;
+    color: #a8ff78; line-height: 1.6; padding: 14px;
+    overflow-y: auto;
+  }
+  .code-toolbar {
+    height: 36px; background: #0a0a0f;
+    border-top: 1px solid var(--border);
+    display: flex; align-items: center; gap: 8px; padding: 0 12px;
+  }
+  .code-btn {
+    padding: 4px 12px; border-radius: 4px;
+    border: 1px solid var(--border); background: none;
+    font-family: 'DM Mono'; font-size: 10px;
+    letter-spacing: 1px; color: #666; cursor: pointer;
+    transition: all 0.15s;
+  }
+  .code-btn:hover { border-color: var(--lime); color: var(--lime); }
+  .code-btn.run { border-color: var(--lime); color: var(--lime); }
+  .code-btn.run:hover { background: var(--lime); color: var(--black); }
+  .code-output {
+    width: 240px; background: #07070b;
+    font-family: 'DM Mono'; font-size: 11px;
+    color: #555; padding: 14px; overflow-y: auto;
+    line-height: 1.7; border-left: 1px solid var(--border);
+  }
+  .code-out-line { margin-bottom: 4px; }
+  .code-out-line.ok { color: var(--green); }
+  .code-out-line.err { color: var(--red); }
+  .code-out-line.info { color: var(--lime); }
+
+  /* Voice log panel */
+  .voice-area { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+  .voice-log { flex: 1; overflow-y: auto; padding: 10px 16px; display: flex; flex-direction: column; gap: 8px; }
+  .log-entry { animation: slide-in 0.2s ease; }
+  @keyframes slide-in { from{opacity:0;transform:translateX(8px)} to{opacity:1;transform:none} }
+  .log-who { font-family: 'DM Mono'; font-size: 9px; letter-spacing: 2px; margin-bottom: 2px; }
+  .log-text { font-size: 12px; line-height: 1.5; color: #aaa; }
+  .log-action { font-family: 'DM Mono'; font-size: 10px; color: var(--lime); margin-top: 3px; }
+  .voice-input-row {
+    height: 40px; flex-shrink: 0;
+    border-top: 1px solid var(--border);
+    display: flex; align-items: center; gap: 8px;
+    padding: 0 12px;
+  }
+  .voice-orb {
+    width: 28px; height: 28px; border-radius: 50%;
+    border: 2px solid #222; display: flex;
+    align-items: center; justify-content: center;
+    font-size: 12px; transition: all 0.3s; cursor: pointer;
+  }
+  .voice-orb.listening { border-color: var(--lime); box-shadow: 0 0 10px rgba(204,255,0,0.3); }
+  .voice-text-input {
+    flex: 1; background: transparent; border: none;
+    font-family: 'DM Mono'; font-size: 11px;
+    color: #ddd; outline: none;
+  }
+  .voice-text-input::placeholder { color: #333; }
+  .send-btn {
+    background: var(--lime); border: none; border-radius: 4px;
+    width: 28px; height: 28px; color: var(--black);
+    font-size: 13px; cursor: pointer; font-weight: 700;
+    transition: background 0.15s;
+  }
+  .send-btn:hover { background: white; }
+
+  /* Toast */
+  .toast {
+    position: fixed; bottom: 20px; left: 50%;
+    transform: translateX(-50%) translateY(60px);
+    background: var(--lime); color: var(--black);
+    font-family: 'DM Mono'; font-size: 12px;
+    letter-spacing: 2px; padding: 10px 22px;
+    border-radius: 4px; transition: transform 0.3s ease;
+    z-index: 999; white-space: nowrap;
+  }
+  .toast.show { transform: translateX(-50%) translateY(0); }
+
+  ::-webkit-scrollbar { width: 3px; height: 3px; }
+  ::-webkit-scrollbar-thumb { background: #1a1a2e; border-radius: 2px; }
+
+  /* STE trace panel */
+  .trace-area { flex: 1; overflow-y: auto; padding: 12px 16px; font-family: 'DM Mono'; font-size: 11px; line-height: 1.6; }
+  .trace-empty { color: #333; font-style: italic; }
+  .trace-header { color: var(--lime); margin-bottom: 8px; font-size: 10px; letter-spacing: 2px; }
+  .trace-mode-row { display:flex; align-items:center; gap:10px; margin-bottom:10px; padding:6px 8px; background:rgba(255,255,255,0.02); border:1px solid var(--border); border-radius:3px; font-size:9px; letter-spacing:2px; }
+  .trace-mode-label { color:#666; }
+  .trace-mode-verbose { color: var(--lime); font-weight: 600; }
+  .trace-mode-sparse { color: var(--orange); font-weight: 600; }
+  .trace-cmd { color: #ccc; margin-bottom: 10px; font-size: 11px; }
+  .trace-attempt { border-left: 2px solid #222; padding: 6px 10px; margin-bottom: 8px; background: rgba(255,255,255,0.02); }
+  .trace-attempt.ok { border-left-color: var(--green); }
+  .trace-attempt.err { border-left-color: var(--red); }
+  .trace-attempt-n { color: #666; font-size: 9px; letter-spacing: 2px; margin-bottom: 3px; }
+  .trace-code { color: #a8ff78; white-space: pre-wrap; font-size: 10px; margin: 2px 0; }
+  .trace-err { color: var(--red); font-size: 10px; margin: 2px 0; }
+  .trace-discovered { color: var(--yellow); font-size: 10px; margin: 2px 0; }
+
+  /* Plugin memory panel */
+  .memory-area { flex: 1; overflow-y: auto; padding: 12px 16px; font-family: 'DM Mono'; font-size: 11px; line-height: 1.7; }
+  .mem-plugin { margin-bottom: 14px; border-left: 2px solid var(--border); padding-left: 10px; }
+  .mem-plugin-name { color: var(--lime); font-size: 11px; letter-spacing: 2px; margin-bottom: 6px; }
+  .mem-row { color: #888; font-size: 10px; }
+  .mem-label { color: #555; display: inline-block; width: 110px; }
+  .mem-known { color: var(--green); }
+  .mem-hint  { color: #888; }
+  .mem-bad   { color: var(--red); text-decoration: line-through; }
+  .mem-reset { margin-top: 10px; }
+
+  /* Sample loading — pad drag-drop and badge */
+  .pad { position: relative; }
+  .pad.drag-over {
+    outline: 2px dashed var(--lime);
+    outline-offset: -4px;
+    background: rgba(204, 255, 0, 0.12);
+  }
+  .pad.has-sample {
+    box-shadow: inset 0 0 0 1px rgba(204, 255, 0, 0.4);
+  }
+  .sample-badge {
+    position: absolute;
+    bottom: 4px; left: 4px; right: 4px;
+    background: rgba(0, 0, 0, 0.7);
+    color: var(--lime);
+    font-family: 'DM Mono', monospace;
+    font-size: 8px;
+    letter-spacing: 0.5px;
+    padding: 2px 4px;
+    border-radius: 2px;
+    text-align: center;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    pointer-events: none;
+  }
+
+  /* ─── Sequencer panel ─── */
+  .seq-area {
+    flex: 1; display: flex; flex-direction: column;
+    overflow: hidden;
+  }
+  .seq-toolbar {
+    display: flex; align-items: center;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--border);
+    background: rgba(255, 255, 255, 0.01);
+    gap: 6px;
+  }
+  .seq-grid {
+    flex: 1; overflow-y: auto;
+    padding: 12px;
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .seq-row {
+    display: flex; align-items: center; gap: 8px;
+  }
+  .seq-label {
+    width: 60px; font-family: 'DM Mono'; font-size: 10px;
+    letter-spacing: 1.5px; font-weight: 600;
+  }
+  .seq-cells {
+    display: grid;
+    grid-template-columns: repeat(16, 1fr);
+    gap: 3px;
+    flex: 1;
+  }
+  .seq-cell {
+    aspect-ratio: 1;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 2px;
+    cursor: pointer;
+    transition: background 0.05s, border-color 0.05s;
+  }
+  .seq-cell:hover { border-color: rgba(204, 255, 0, 0.4); }
+  .seq-cell.seq-beat { border-color: rgba(255, 255, 255, 0.18); }
+  .seq-cell.on {
+    border-color: rgba(255, 255, 255, 0.35);
+    box-shadow: 0 0 4px rgba(204, 255, 0, 0.2);
+  }
+  .seq-cell.playing {
+    outline: 1px solid var(--lime);
+    outline-offset: 1px;
+  }
+  .seq-clear-btn {
+    background: transparent;
+    color: #555;
+    border: 1px solid var(--border);
+    width: 24px; height: 24px;
+    cursor: pointer;
+    font-family: 'DM Mono';
+    border-radius: 2px;
+  }
+  .seq-clear-btn:hover { color: var(--red); border-color: var(--red); }
+
+  /* ─── Live code mode ─── */
+  .code-btn.active {
+    background: var(--lime);
+    color: #000;
+  }
+  .code-editor.live-mode {
+    box-shadow: inset 0 0 0 1px rgba(204, 255, 0, 0.4);
+    animation: livePulse 2s ease-in-out infinite;
+  }
+  @keyframes livePulse {
+    0%, 100% { box-shadow: inset 0 0 0 1px rgba(204, 255, 0, 0.3); }
+    50%      { box-shadow: inset 0 0 0 1px rgba(204, 255, 0, 0.6); }
+  }
+</file>
+
+<file path="transport.js">
+// ─────────────────────────────────────────────
+// transport.js — record/play/clear, scheduling, timeline, playhead, focus
+//
+// v0.8.1 changes
+//   - scheduleAllHits now tracks the event IDs returned by Tone.Transport
+//     .schedule() so they can be cleared selectively via clearScheduledHits()
+//     instead of nuking the whole Transport with .cancel(). Fixes the
+//     hit-stop-kills-pattern desync.
+//   - startPlayback / stopPlayback no longer touch Tone.Transport state if
+//     a pattern is already playing — they only manage their own scheduled
+//     hits. Pattern keeps running.
+//   - clearSession now resets BPM, sensitivity, and per-channel volume
+//     SLIDER DOM values + readout text, not just internal state. Previously
+//     the slider thumbs would stay where the user dragged them while
+//     internal state had reverted to defaults — silent state-vs-UI desync.
+// ─────────────────────────────────────────────
+
+const FOCUS_COLORS = {
+  all:   { color:'var(--lime)',   label:'ALL INSTRUMENTS', bg:'rgba(204,255,0,0.08)',  border:'rgba(204,255,0,0.3)' },
+  kick:  { color:'var(--orange)', label:'KICK ONLY',       bg:'rgba(255,107,53,0.08)', border:'rgba(255,107,53,0.3)' },
+  snare: { color:'var(--yellow)', label:'SNARE ONLY',      bg:'rgba(255,210,63,0.08)', border:'rgba(255,210,63,0.3)' },
+  hihat: { color:'var(--green)',  label:'HI-HAT ONLY',     bg:'rgba(6,255,165,0.08)',  border:'rgba(6,255,165,0.3)' },
+  clap:  { color:'var(--purple)', label:'CLAP ONLY',       bg:'rgba(123,97,255,0.08)', border:'rgba(123,97,255,0.3)' },
+};
+
+function setFocus(mode) {
+  focusMode = mode;
+
+  // Reset detection energy buffers so first hit after switch isn't eaten
+  Object.keys(prevEnergy).forEach(k => prevEnergy[k] = 0);
+
+  document.querySelectorAll('.focus-btn').forEach(b => {
+    b.className = 'focus-btn';
+    const id = b.id.replace('focus-','');
+    if (id === mode) b.classList.add(`selected-${mode}`);
+  });
+
+  const ind = document.getElementById('focusIndicator');
+  const fc  = FOCUS_COLORS[mode];
+  ind.textContent = fc.label;
+  ind.style.color = fc.color;
+  ind.style.borderColor = fc.border;
+  ind.style.background = fc.bg;
+
+  TRACKS.forEach(t => {
+    const pill = document.getElementById('det' + t[0].toUpperCase() + t.slice(1));
+    pill.style.opacity = (mode === 'all' || mode === t) ? '1' : '0.2';
+  });
+
+  showToast(`Recording: ${fc.label}`);
+  emitCode(`setFocus('${mode}') // detect ${fc.label.toLowerCase()} only`);
+  addLog('JARVIS', `Focused on ${fc.label.toLowerCase()}. Beatbox only that sound now.`, null);
+}
+
+// ─────────────────────────────────────────────
+// RECORD TOGGLE
+// ─────────────────────────────────────────────
+async function toggleRecord() {
+  await Tone.start(); // v0.8.2: unlock AudioContext from this user gesture
+  await initSynths();
+
+  if (!isRecording) {
+    const ok = await startMic();
+    isRecording = true;
+    recordStart = Date.now();
+    recordingPaused = false; // v0.8.5: fresh recording state
+
+    startPlayhead(TIMELINE_S, 'recording');
+
+    document.getElementById('recordBtn').classList.add('recording');
+    document.getElementById('recordLabel').textContent = 'STOP';
+    document.getElementById('statusDot').className = 'status-dot recording';
+
+    const focusLabel = FOCUS_COLORS[focusMode].label;
+    addLog('YOU', `Started recording — ${focusLabel}`, null);
+    addLog('JARVIS', ok
+      ? `Listening for ${focusLabel.toLowerCase()}. Beatbox now.`
+      : 'Mic unavailable. Use the pads.', null);
+    showToast(ok ? `◉ Recording ${focusLabel}` : 'Use pads — mic denied');
+    emitCode(`// ─── Take ${Date.now()} ───\nstartRecording('${focusMode}')`);
+
+  } else {
+    isRecording = false;
+    recordingPaused = false; // v0.8.5: clear pause flag when BEATBOX is turned off
+    stopMic();
+
+    if (!isPlaying) stopPlayhead();
+
+    document.getElementById('recordBtn').classList.remove('recording');
+    document.getElementById('recordLabel').textContent = 'BEATBOX';
+    document.getElementById('statusDot').className = 'status-dot active';
+    setTimeout(() => document.getElementById('statusDot').className = 'status-dot', 2000);
+
+    const total = Object.values(hitLog).reduce((a,b) => a+b.length, 0);
+    const used  = TRACKS.filter(t => hitLog[t].length > 0);
+    addLog('JARVIS',
+      `Recorded ${total} hits. Tracks: ${used.join(', ') || 'none'}.`,
+      `${hitLog.kick.length}K · ${hitLog.snare.length}S · ${hitLog.hihat.length}HH · ${hitLog.clap.length}CL`
+    );
+    emitCode(`stopRecording() // ${total} hits logged`);
+    showToast(`${total} hits recorded`);
+  }
+}
+
+// ─────────────────────────────────────────────
+// MANUAL / CONTROLS
+// ─────────────────────────────────────────────
+function manualHit(type) {
+  Tone.start().catch(() => {}); // v0.8.2: unlock AudioContext from user gesture (state transitions sync)
+  if (!synthsReady) { initSynths().then(() => triggerDrum(type)); }
+  else triggerDrum(type);
+}
+
+function toggleMute(type) {
+  muted[type] = !muted[type];
+  projectState.channels[type].mute = muted[type];
+  document.getElementById(`mute-${type}`).classList.toggle('muted', muted[type]);
+  if (toneNodes[type] && synthsReady) {
+    toneNodes[type].gain.gain.value = muted[type] ? 0 : volumeToGain(projectState.channels[type].volume);
+  }
+  showToast(`${type.toUpperCase()} ${muted[type] ? 'muted' : 'unmuted'}`);
+  emitCode(`toggleMute('${type}')`);
+}
+
+function setVol(type, val) {
+  val = clamp(parseInt(val), 0, 100);
+  document.getElementById('vol' + type[0].toUpperCase() + type.slice(1)).textContent = val;
+  projectState.channels[type].volume = val;
+
+  // Sync slider DOM in case this was a code-driven setVol (LLM, live mode,
+  // manual editor) so the UI thumb matches reality.
+  const slider = document.getElementById('vol' + type[0].toUpperCase() + type.slice(1) + 'Slider');
+  if (slider && parseInt(slider.value) !== val) slider.value = val;
+
+  if (toneNodes[type] && synthsReady) {
+    const muted_state = projectState.channels[type].mute;
+    toneNodes[type].gain.gain.value = muted_state ? 0 : volumeToGain(val);
+  }
+}
+
+function setSens(val) {
+  sensitivity = parseInt(val);
+  document.getElementById('sensVal').textContent = val;
+  const slider = document.getElementById('sensSlider');
+  if (slider && parseInt(slider.value) !== sensitivity) slider.value = sensitivity;
+}
+
+function setBpm(val) {
+  bpm = clamp(parseInt(val), 40, 300);
+  projectState.bpm = bpm;
+  document.getElementById('bpmDisplay').textContent = bpm;
+  document.getElementById('bpmVal').textContent = bpm;
+  Tone.Transport.bpm.value = bpm;
+  // Sync slider DOM too
+  const slider = document.getElementById('bpmSlider');
+  if (slider && parseInt(slider.value) !== bpm) slider.value = bpm;
+}
+
+async function togglePlay() {
+  await Tone.start(); // v0.8.2: unlock AudioContext from this user gesture
+  await initSynths();
+
+  // v0.8.3: master pause. Hit playback (scheduledHitIds on Tone.Transport)
+  // and pattern playback (Tone.Sequence) are independent loop engines that
+  // share Tone.Transport. Each stop function leaves Transport alone if the
+  // other is using it — symmetric and correct for keeping them separable,
+  // but it meant pressing the topbar pause while the pattern was running
+  // would clear hits and silently leave the pattern looping. Now: if
+  // anything is playing, stop everything; otherwise start hit playback.
+  if (isPlaying || patternPlaying) {
+    if (isPlaying) stopPlayback();
+    if (patternPlaying && typeof stopPatternPlayback === 'function') stopPatternPlayback();
+  } else {
+    startPlayback();
+  }
+}
+
+// ─────────────────────────────────────────────
+// SCHEDULED-HITS LIFECYCLE
+// We track the event IDs returned by Tone.Transport.schedule so we can
+// clear ONLY our hits (via Tone.Transport.clear) without disturbing any
+// active Tone.Sequence (the pattern playback). Previously, every place
+// that wanted to "stop hits" called Tone.Transport.cancel() which wiped
+// the pattern Sequence's events too.
+// ─────────────────────────────────────────────
+let scheduledHitIds = [];
+
+function clearScheduledHits() {
+  scheduledHitIds.forEach(id => {
+    try { Tone.Transport.clear(id); } catch(e) {}
+  });
+  scheduledHitIds = [];
+}
+
+function scheduleAllHits() {
+  // Clear any previously-scheduled hits before re-scheduling, otherwise
+  // edits to hitLog would stack rather than replace.
+  clearScheduledHits();
+  TRACKS.forEach(type => {
+    hitLog[type].forEach(t => {
+      const id = Tone.Transport.schedule((time) => {
+        if (muted[type]) return;
+        triggerSynthAt(type, time);
+        Tone.getDraw().schedule(() => {
+          const pad = document.getElementById('pad' + type[0].toUpperCase() + type.slice(1));
+          if (pad) { pad.classList.add('hit'); setTimeout(() => pad.classList.remove('hit'), 80); }
+        }, time);
+      }, t);
+      scheduledHitIds.push(id);
+    });
+  });
+}
+
+function startPlayback() {
+  const totalHits = Object.values(hitLog).reduce((a,b) => a+b.length, 0);
+  if (totalHits === 0) {
+    showToast('Nothing recorded yet');
+    addLog('JARVIS', 'Nothing to play — record something first.', null);
+    return;
+  }
+
+  // If pattern isn't running we can do a hard reset of Transport state.
+  // If pattern IS running, leave Transport alone — just clear our own hits
+  // and re-schedule. Hits will start firing at whatever Transport position
+  // the pattern is currently at; they'll wrap with Transport.loop.
+  clearScheduledHits();
+  if (!patternPlaying) {
+    Tone.Transport.stop();
+    Tone.Transport.position = 0;
+  }
+
+  const loopLen = TIMELINE_S;
+  scheduleAllHits();
+
+  Tone.Transport.loopStart = 0;
+  Tone.Transport.loopEnd = loopLen;
+  Tone.Transport.loop = true;
+  Tone.Transport.bpm.value = bpm;
+  if (Tone.Transport.state !== 'started') Tone.Transport.start('+0.05');
+
+  isPlaying = true;
+  recordingPaused = false; // v0.8.5: resume detection + hitLog appends
+  document.getElementById('playBtn').textContent = '⏸';
+  document.getElementById('playBtn').classList.add('active');
+  startPlayhead(loopLen, 'playing');
+  showToast('Playing');
+  addLog('JARVIS', `Playing ${totalHits} hits, loop: ${loopLen.toFixed(1)}s`, null);
+}
+
+function triggerSynthAt(type, time) {
+  // If a sample is loaded, play it at the scheduled time.
+  if (typeof triggerChannel === 'function' && triggerChannel(type, time)) {
+    return;
+  }
+  // Otherwise fall through to synth
+  switch(type) {
+    case 'kick':  kickSynth.triggerAttackRelease('C1', '8n', time); break;
+    case 'snare': snareSynth.triggerAttackRelease('16n', time); break;
+    case 'hihat': hihatSynth.triggerAttackRelease('32n', time); break;
+    case 'clap':  clapSynth.triggerAttackRelease('16n', time); break;
+  }
+}
+
+function stopPlayback() {
+  // v0.8.3: capture Transport position BEFORE Tone.Transport.stop() resets
+  // .seconds to 0, so we can re-anchor recordStart if BEATBOX is still on.
+  const transportPosBeforeStop = Tone.Transport.seconds % TIMELINE_S;
+
+  // Clear ONLY our hits — leave any active pattern Sequence intact.
+  clearScheduledHits();
+
+  // Only stop Transport / disable loop if the pattern isn't using them.
+  if (!patternPlaying) {
+    Tone.Transport.stop();
+    Tone.Transport.loop = false;
+  }
+
+  isPlaying = false;
+  document.getElementById('playBtn').textContent = '▶';
+  document.getElementById('playBtn').classList.remove('active');
+
+  if (isRecording) {
+    // v0.8.4: re-anchor recordStart so a hit triggered immediately after
+    // pause lands at the position where playback stopped, not at total
+    // wall-clock-elapsed-since-BEATBOX.
+    recordStart = Date.now() - transportPosBeforeStop * 1000;
+    // v0.8.5: gate detection + hitLog appends. Without this, the mic
+    // detection loop keeps firing on environmental noise long after
+    // pause, audibly triggering synths and accumulating drift hits.
+    recordingPaused = true;
+  }
+  stopPlayhead();
+  showToast('Stopped');
+}
+
+function clearSession() {
+  if (isPlaying) stopPlayback();
+  if (typeof patternPlaying !== 'undefined' && patternPlaying) stopPatternPlayback();
+
+  isRecording = false;
+  stopMic();
+
+  // Now that both playback paths are stopped, full Transport tear-down is safe.
+  Tone.Transport.stop();
+  Tone.Transport.cancel();
+  Tone.Transport.loop = false;
+  scheduledHitIds = [];
+
+  document.getElementById('recordBtn').classList.remove('recording');
+  document.getElementById('recordLabel').textContent = 'BEATBOX';
+  document.getElementById('playBtn').textContent = '▶';
+  document.getElementById('playBtn').classList.remove('active');
+  document.getElementById('statusDot').className = 'status-dot';
+
+  TRACKS.forEach(t => {
+    hitLog[t] = [];
+    muted[t] = false;
+    const c = document.getElementById(`clips-${t}`);
+    if (c) c.innerHTML = '';
+    const muteBtn = document.getElementById(`mute-${t}`);
+    if (muteBtn) muteBtn.classList.remove('muted');
+
+    const initVol = CHANNEL_INIT_VOLS[t];
+    projectState.channels[t] = { ...defaultChannel(), volume: initVol };
+
+    // Reset volume slider DOM + readout (UI was previously left stale)
+    const T = t[0].toUpperCase() + t.slice(1);
+    const slider = document.getElementById('vol' + T + 'Slider');
+    if (slider) slider.value = initVol;
+    const readout = document.getElementById('vol' + T);
+    if (readout) readout.textContent = initVol;
+
+    if (toneNodes[t] && synthsReady) {
+      toneNodes[t].gain.gain.value = volumeToGain(initVol);
+      toneNodes[t].filter.frequency.value = 20000;
+      toneNodes[t].eq.low.value = 0;
+      toneNodes[t].eq.mid.value = 0;
+      toneNodes[t].eq.high.value = 0;
+      toneNodes[t].compressor.threshold.value = -24;
+      toneNodes[t].compressor.ratio.value = 2;
+      toneNodes[t].compressor.attack.value = 0.02;
+      toneNodes[t].compressor.release.value = 0.25;
+      toneNodes[t].reverb.roomSize.value = 0.5;
+      toneNodes[t].reverb.wet.value = 0;
+      toneNodes[t].distortion.distortion = 0;
+      toneNodes[t].distortion.wet.value = 0;
+    }
+  });
+
+  // Reset BPM + sensitivity sliders/readouts
+  projectState.bpm = 120;
+  bpm = 120;
+  Tone.Transport.bpm.value = 120;
+  document.getElementById('bpmDisplay').textContent = '120';
+  document.getElementById('bpmVal').textContent = '120';
+  const bpmSlider = document.getElementById('bpmSlider');
+  if (bpmSlider) bpmSlider.value = 120;
+
+  sensitivity = 5;
+  const sensSlider = document.getElementById('sensSlider');
+  if (sensSlider) sensSlider.value = 5;
+  const sensVal = document.getElementById('sensVal');
+  if (sensVal) sensVal.textContent = '5';
+
+  addLog('JARVIS', 'Session cleared. Choose a focus mode and hit BEATBOX.', null);
+  if (typeof renderSequencer === 'function') renderSequencer();
+  emitCode('clearAll()');
+  showToast('Cleared');
+}
+
+// ─────────────────────────────────────────────
+// TIMELINE
+// ─────────────────────────────────────────────
+function buildTimeline() {
+  const ruler = document.getElementById('barRuler');
+  ruler.innerHTML = '';
+  for (let i = 1; i <= 16; i++) {
+    const m = document.createElement('div');
+    m.className = 'bar-marker';
+    m.textContent = i;
+    ruler.appendChild(m);
+  }
+
+  const container = document.getElementById('tracksContainer');
+  container.innerHTML = '';
+  const playheadLine = document.createElement('div');
+  playheadLine.id = 'playheadLine';
+  playheadLine.style.cssText = `
+    position:absolute; top:0; bottom:0; width:2px;
+    background:var(--lime); z-index:10; left:0%;
+    display:none; pointer-events:none;
+    box-shadow:0 0 6px rgba(204,255,0,0.5);
+  `;
+  container.appendChild(playheadLine);
+  TRACKS.forEach(type => {
+    const row = document.createElement('div');
+    row.className = 'track-row';
+    row.id = `track-${type}`;
+    row.innerHTML = `
+      <div class="track-info">
+        <div class="track-color-bar" style="background:${COLORS[type]}"></div>
+        <div>
+          <div class="track-name">${type.toUpperCase()}</div>
+          <div class="track-type">BEATBOX</div>
+        </div>
+        <button class="track-mute" id="mute-${type}" onclick="toggleMute('${type}')">M</button>
+      </div>
+      <div class="track-clips" id="clips-${type}"></div>
+    `;
+    container.appendChild(row);
+  });
+}
+
+function renderHitMarker(type, t) {
+  const clips = document.getElementById(`clips-${type}`);
+  if (!clips) return;
+  const pct = Math.min((t / TIMELINE_S) * 100, 99.5);
+  const m = document.createElement('div');
+  m.className = 'hit-marker';
+  m.style.cssText = `left:${pct}%; background:${COLORS[type]}; box-shadow:0 0 4px ${COLORS[type]}`;
+  clips.appendChild(m);
+}
+
+// ─────────────────────────────────────────────
+// PLAYHEAD LINE
+// ─────────────────────────────────────────────
+let playheadRafId = null;
+let playheadLoopLen = TIMELINE_S;
+let playheadMode = 'off';
+
+function startPlayhead(loopLen, mode) {
+  playheadLoopLen = loopLen || TIMELINE_S;
+  playheadMode = mode || 'playing';
+  const line = document.getElementById('playheadLine');
+  if (line) line.style.display = 'block';
+  if (playheadRafId) cancelAnimationFrame(playheadRafId);
+
+  function tick() {
+    playheadRafId = requestAnimationFrame(tick);
+
+    let pos;
+    if (playheadMode === 'recording') {
+      pos = (Date.now() - recordStart) / 1000;
+      if (pos > TIMELINE_S) pos = TIMELINE_S;
+    } else {
+      // v0.8.5: BPM-aware playhead. Tone.Transport.seconds advances at
+      // wall-clock rate regardless of BPM, but scheduled hits are stored
+      // as ticks and fire at BPM-scaled wall-clock times — so at 240 BPM
+      // the audio is 2x ahead of a seconds-based playhead. Convert ticks
+      // back to "seconds at the reference BPM (120)" so the playhead's
+      // visual rate scales with BPM the same way the audio does, and
+      // markers (rendered at original recorded-second positions) line up
+      // with their audio firings.
+      const REFERENCE_BPM = 120;
+      const ticksPerRefSec = Tone.Transport.PPQ * (REFERENCE_BPM / 60);
+      pos = (Tone.Transport.ticks / ticksPerRefSec) % playheadLoopLen;
+    }
+
+    const pct = pos / TIMELINE_S;
+    const line = document.getElementById('playheadLine');
+    if (line) {
+      const container = document.getElementById('tracksContainer');
+      const clipsWidth = container.offsetWidth - 140;
+      const pixelPos = 140 + (pct * clipsWidth);
+      line.style.left = pixelPos + 'px';
+    }
+  }
+  tick();
+}
+
+function stopPlayhead() {
+  if (playheadRafId) { cancelAnimationFrame(playheadRafId); playheadRafId = null; }
+  playheadMode = 'off';
+  const line = document.getElementById('playheadLine');
+  if (line) {
+    line.style.left = '140px';
+    line.style.display = 'none';
+  }
+}
+</file>
+
+<file path="ui.js">
+// ─────────────────────────────────────────────
+// ui.js — voice log, tabs, toast, code panel, trace + memory renderers
+// ─────────────────────────────────────────────
+
+// ─────────────────────────────────────────────
+// VOICE LOG
+// ─────────────────────────────────────────────
+function addLog(who, text, action) {
+  const log = document.getElementById('voiceLog');
+  const el = document.createElement('div');
+  el.className = 'log-entry';
+  el.innerHTML = `
+    <div class="log-who" style="color:${who==='YOU'?'#FF6B35':'#CCFF00'}">${who}</div>
+    <div class="log-text">${text}</div>
+    ${action ? `<div class="log-action">↳ ${action}</div>` : ''}
+  `;
+  log.appendChild(el);
+  log.scrollTop = log.scrollHeight;
+}
+
+// ─────────────────────────────────────────────
+// CODE PANEL
+// ─────────────────────────────────────────────
+function emitCode(line) {
+  const editor = document.getElementById('codeEditor');
+  editor.value += '\n' + line;
+  editor.scrollTop = editor.scrollHeight;
+}
+
+function codeLog(type, msg) {
+  const out = document.getElementById('codeOutput');
+  const line = document.createElement('div');
+  line.className = 'code-out-line ' + type;
+  line.textContent = msg;
+  out.appendChild(line);
+  out.scrollTop = out.scrollHeight;
+}
+
+// ─────────────────────────────────────────────
+// TABS
+// ─────────────────────────────────────────────
+function switchTab(name, btn) {
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  document.querySelectorAll('.panel-content').forEach(p => p.classList.remove('active'));
+  btn.classList.add('active');
+  document.getElementById(`tab-${name}`).classList.add('active');
+  if (name === 'memory') renderPluginMemory();
+  if (name === 'trace') renderSteTrace();
+  if (name === 'seq') renderSequencer();
+}
+
+// ─────────────────────────────────────────────
+// TOAST
+// ─────────────────────────────────────────────
+let toastT = null;
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toastT);
+  toastT = setTimeout(() => t.classList.remove('show'), 2000);
+}
+
+// ─────────────────────────────────────────────
+// STE TRACE + MEMORY RENDERERS
+// ─────────────────────────────────────────────
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+function renderSteTrace() {
+  const area = document.getElementById('traceArea');
+  if (!area) return;
+  const modeBadge = `<div class="trace-mode-row">
+    <span class="trace-mode-label">STE DISCOVERY:</span>
+    <span class="trace-mode-${STE_DISCOVERY_MODE}">${STE_DISCOVERY_MODE.toUpperCase()}</span>
+    <button class="code-btn" onclick="setDiscoveryMode('${STE_DISCOVERY_MODE === 'verbose' ? 'sparse' : 'verbose'}')">⇄ TOGGLE</button>
+  </div>`;
+  if (!lastSteTrace) {
+    area.innerHTML = modeBadge + '<div class="trace-empty">No command run yet. STE traces appear here — each attempt, the error, and what was learned.</div>';
+    return;
+  }
+  const t = lastSteTrace;
+  const parts = [
+    modeBadge,
+    `<div class="trace-header">LAST COMMAND · ${t.path || 'functional'} PATH · ${t.attempts.length} attempt${t.attempts.length !== 1 ? 's' : ''}</div>`,
+    `<div class="trace-cmd">"${escapeHtml(t.cmd)}"</div>`,
+  ];
+  t.attempts.forEach(a => {
+    const cls = a.ok ? 'ok' : (a.error ? 'err' : '');
+    const badge = a.ok ? '✓ SUCCESS' : (a.error ? '✗ FAILED' : '…');
+    let html = `<div class="trace-attempt ${cls}">`;
+    html += `<div class="trace-attempt-n">ATTEMPT ${a.n} · ${badge}</div>`;
+    if (a.code) html += `<div class="trace-code">${escapeHtml(a.code)}</div>`;
+    if (a.error) html += `<div class="trace-err">→ ${escapeHtml(a.error)}</div>`;
+    if (a.discovered) html += `<div class="trace-discovered">◆ learned [${escapeHtml(a.discovered.plugin)}] params: ${escapeHtml(a.discovered.params.join(', '))}</div>`;
+    html += `</div>`;
+    parts.push(html);
+  });
+  area.innerHTML = parts.join('');
+  area.scrollTop = area.scrollHeight;
+}
+
+// Re-renders the trace if the mode badge changes — called from setDiscoveryMode in config.js
+function updateDiscoveryModeBadge() {
+  if (document.getElementById('traceArea')) renderSteTrace();
+}
+
+function renderPluginMemory() {
+  const area = document.getElementById('memoryArea');
+  if (!area) return;
+  const pluginNames = Object.keys(pluginMemory.data);
+  if (pluginNames.length === 0) {
+    area.innerHTML = '<div class="trace-empty">Plugin memory is empty. As Jarvis tries parameter names and learns from errors, discoveries accumulate here and feed into every future prompt.</div>';
+    return;
+  }
+  const parts = pluginNames.map(name => {
+    const m = pluginMemory.data[name];
+    const known = Object.entries(m.known);
+    const hint = (m.schemaHint || []).filter(p => !m.known[p]);
+    const failed = Object.keys(m.failed);
+    let html = `<div class="mem-plugin"><div class="mem-plugin-name">${escapeHtml(name)}</div>`;
+    if (known.length) {
+      html += `<div class="mem-row"><span class="mem-label">discovered:</span> <span class="mem-known">${known.map(([k,v]) => `${escapeHtml(k)}=${escapeHtml(JSON.stringify(v))}`).join(', ')}</span></div>`;
+    }
+    if (hint.length) {
+      html += `<div class="mem-row"><span class="mem-label">seen in schema:</span> <span class="mem-hint">${hint.map(escapeHtml).join(', ')}</span></div>`;
+    }
+    if (failed.length) {
+      html += `<div class="mem-row"><span class="mem-label">rejected:</span> <span class="mem-bad">${failed.map(escapeHtml).join(', ')}</span></div>`;
+    }
+    html += `</div>`;
+    return html;
+  });
+  parts.push(`<div class="mem-reset"><button class="code-btn" onclick="pluginMemory.reset()">CLEAR MEMORY</button></div>`);
+  area.innerHTML = parts.join('');
+}
+</file>
+
+</files>

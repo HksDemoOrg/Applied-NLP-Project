@@ -2,6 +2,25 @@
 // api.js — high-level Jarvis effect API (setEQ, setReverb, etc.)
 // Used by the manual code editor and kept available for back-compat.
 // The LLM paths now prefer pluginSetParam (see llm.js).
+//
+// v0.8.1 changes
+//   - Removed connectHeavyFx() calls (function no longer exists; chain is
+//     fully wired at synth init in audio.js).
+//   - buildApi: setBpm, toggleMute, adjustVol are now wrapped with
+//     codeLog so LLM-issued versions show ✓ in the code-output panel.
+//
+// State-drift caveat (NOT fixed in this patch)
+//   setEQ / setReverb / setCompressor / setDistortion / setSaturation
+//   write to Tone nodes (and to projectState.channels[ch].*) using a
+//   different parameter space than the AbletonEQ8 / ValhallaRoom /
+//   FabFilterProC / Decapitator plugin classes. Both write to the same
+//   Tone nodes. Mixing legacy setters with pluginSetParam in the same
+//   session produces silently-divergent state between projectState
+//   channel fields and the plugin instances' _values. The LLM is told to
+//   use pluginSetParam exclusively (llm.js system prompt) so this is
+//   latent in the LLM path; the manual code editor / sliders can still
+//   trigger it. Long-term fix is to deprecate the legacy setters or have
+//   them route through pluginSetParam.
 // ─────────────────────────────────────────────
 
 function setEQ(channel, params) {
@@ -33,7 +52,6 @@ function setEQ(channel, params) {
 
 function setCompressor(channel, params) {
   if (!projectState.channels[channel]) { addLog('JARVIS', `Unknown channel: ${channel}`, null); return; }
-  connectHeavyFx(channel);
   const comp = projectState.channels[channel].compressor;
   const node = toneNodes[channel]?.compressor;
   if (!node) return;
@@ -48,7 +66,6 @@ function setCompressor(channel, params) {
 
 function setReverb(channel, params) {
   if (!projectState.channels[channel]) { addLog('JARVIS', `Unknown channel: ${channel}`, null); return; }
-  connectHeavyFx(channel);
   const rev = projectState.channels[channel].reverb;
   const node = toneNodes[channel]?.reverb;
   if (!node) return;
@@ -61,7 +78,6 @@ function setReverb(channel, params) {
 
 function setDistortion(channel, params) {
   if (!projectState.channels[channel]) { addLog('JARVIS', `Unknown channel: ${channel}`, null); return; }
-  connectHeavyFx(channel);
   const dist = projectState.channels[channel].distortion;
   const node = toneNodes[channel]?.distortion;
   if (!node) return;
@@ -80,7 +96,6 @@ function setDistortion(channel, params) {
 
 function setSaturation(channel, amount) {
   if (!projectState.channels[channel]) { addLog('JARVIS', `Unknown channel: ${channel}`, null); return; }
-  connectHeavyFx(channel);
   amount = clamp(amount, 0, 1);
   projectState.channels[channel].saturation.amount = amount;
   const node = toneNodes[channel]?.distortion;
@@ -118,6 +133,8 @@ function setPattern(channel, steps) {
   if (!projectState.channels[channel]) { addLog('JARVIS', `Unknown channel: ${channel}`, null); return; }
   if (!Array.isArray(steps) || steps.length !== 16) { addLog('JARVIS', 'Pattern must be array of 16 values.', null); return; }
   projectState.channels[channel].pattern = steps.map(s => s ? 1 : 0);
+  // Update the sequencer grid if it's been rendered
+  if (typeof renderSequencerRow === 'function') renderSequencerRow(channel);
   emitCode(`setPattern('${channel}', [${steps.join(',')}])`);
 }
 
@@ -174,9 +191,9 @@ function getProjectState() {
 // ─────────────────────────────────────────────
 function buildApi() {
   return {
-    setBpm,
+    setBpm:          (v)     => { setBpm(v);          codeLog('ok', `// setBpm(${v}) ✓`); },
     setVol:          (ch, v) => { setVol(ch, v);          codeLog('ok', `// setVol('${ch}', ${v}) ✓`); },
-    toggleMute,
+    toggleMute:      (ch)    => { toggleMute(ch);         codeLog('ok', `// toggleMute('${ch}') ✓`); },
     solo,
     setEQ:           (ch, p) => { setEQ(ch, p);           codeLog('ok', `// setEQ('${ch}', ...) ✓`); },
     setCompressor:   (ch, p) => { setCompressor(ch, p);   codeLog('ok', `// setCompressor('${ch}', ...) ✓`); },
@@ -190,7 +207,7 @@ function buildApi() {
     clearAll:        () => { clearSession();               codeLog('ok', '// clearAll() ✓'); },
     getProjectState: () => { const s = getProjectState(); codeLog('ok', '// getProjectState() ✓'); return s; },
     setFocus:        (m) => { setFocus(m);                codeLog('ok', `// setFocus('${m}') ✓`); },
-    adjustVol,
+    adjustVol:       (ch, d) => { adjustVol(ch, d);       codeLog('ok', `// adjustVol('${ch}', ${d}) ✓`); },
     pluginSetParam: (ch, plugin, param, val) => {
       const r = pluginSetParam(ch, plugin, param, val);
       codeLog('ok', `// pluginSetParam('${ch}', '${plugin}', '${param}', ${JSON.stringify(val)}) ✓`);

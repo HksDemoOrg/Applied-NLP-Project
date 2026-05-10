@@ -46,6 +46,7 @@ function switchTab(name, btn) {
   document.getElementById(`tab-${name}`).classList.add('active');
   if (name === 'memory') renderPluginMemory();
   if (name === 'trace') renderSteTrace();
+  if (name === 'seq') renderSequencer();
 }
 
 // ─────────────────────────────────────────────

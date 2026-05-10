@@ -6,6 +6,7 @@
 let audioCtx = null, analyser = null, micStream = null;
 let animFrameId = null, detectIntervalId = null;
 let isRecording = false, isPlaying = false;
+let recordingPaused = false; // v0.8.5: true when stopPlayback ran while BEATBOX was on. Detection short-circuits and triggerDrum won't append to hitLog. Cleared on startPlayback or BEATBOX toggle.
 let sensitivity = 5;
 let bpm = 120;
 let focusMode = 'all'; // 'all' | 'kick' | 'snare' | 'hihat' | 'clap'
