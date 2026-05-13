@@ -38,6 +38,14 @@ const BANDS = {
 function clamp(val, min, max) { return Math.min(max, Math.max(min, val)); }
 function volumeToGain(vol) { return Math.pow(clamp(vol, 0, 100) / 100, 1.5); }
 
+// v0.8.12: hitLog entries are {t, v} objects. Helpers below tolerate the
+// legacy bare-number format so a pre-v0.8.12 in-memory hitLog (or any
+// snapshot from earlier in this session) still works on read — the next
+// write to that entry normalizes it to object form via makeHit().
+function hitT(h)        { return typeof h === 'number' ? h : h.t; }
+function hitV(h)        { return typeof h === 'number' ? 1 : (typeof h.v === 'number' ? h.v : 1); }
+function makeHit(t, v)  { return { t: t, v: (v == null ? 1 : clamp(v, 0, 1)) }; }
+
 // Which instruments to detect given focus mode
 function getActiveInstruments() {
   return focusMode === 'all' ? TRACKS : [focusMode];

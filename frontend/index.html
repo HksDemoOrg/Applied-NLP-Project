@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Jarvis — v0.8.1</title>
+<title>Jarvis — v0.8.16</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
 <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Mono:wght@400;500&family=Barlow:wght@500;700;900&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="styles.css">
@@ -13,14 +13,47 @@
 <!-- Topbar -->
 <div class="topbar">
   <div class="logo">JARVIS</div>
-  <div class="version">V0.8.1</div>
+  <div class="version">V0.8.16</div>
   <div class="spacer"></div>
   <button class="transport-btn" id="keyBtn" onclick="manageKey()" title="Set/clear Gemini API key" style="width:auto;padding:0 10px;font-family:'DM Mono';font-size:9px;letter-spacing:2px;">🔑 KEY</button>
   <div class="status-dot" id="statusDot"></div>
+  <div class="metronome-dot" id="metronomeDot" title="Beat indicator (pulses every quarter note while playing)"></div>
   <span class="bpm-display" id="bpmDisplay">120</span>
   <span class="bpm-label">BPM</span>
+  <button class="transport-btn" id="tapBtn" onclick="tapTempo()" title="Tap tempo — tap 2+ times to set BPM" style="width:auto;padding:0 10px;font-family:'DM Mono';font-size:10px;letter-spacing:1px;">TAP</button>
   <button class="transport-btn" id="playBtn" onclick="togglePlay()">▶</button>
+  <button class="transport-btn" id="undoBtn" onclick="undo()" title="Undo (Ctrl+Z)" disabled style="width:auto;padding:0 10px;font-family:'DM Mono';font-size:11px;">↶</button>
+  <button class="transport-btn" id="redoBtn" onclick="redo()" title="Redo (Ctrl+Shift+Z)" disabled style="width:auto;padding:0 10px;font-family:'DM Mono';font-size:11px;">↷</button>
+  <button class="transport-btn" id="masterBtn" onclick="toggleMasterPanel(event)" title="Master bus FX (comp + limiter)" style="width:auto;padding:0 10px;font-family:'DM Mono';font-size:10px;letter-spacing:1px;">MASTER</button>
+  <button class="transport-btn" onclick="exportLoopWav()" title="Render loop offline → download as 16-bit WAV" style="width:auto;padding:0 10px;font-family:'DM Mono';font-size:10px;letter-spacing:1px;">⬇ WAV</button>
+  <button class="transport-btn" onclick="saveProject()" title="Save project to .json file" style="width:auto;padding:0 10px;font-family:'DM Mono';font-size:10px;letter-spacing:1px;">SAVE</button>
+  <button class="transport-btn" onclick="triggerLoadProjectDialog()" title="Load a .json project file" style="width:auto;padding:0 10px;font-family:'DM Mono';font-size:10px;letter-spacing:1px;">LOAD</button>
   <button class="transport-btn" onclick="clearSession()" title="Clear">⏹</button>
+</div>
+
+<!-- v0.8.16: master FX popover. Anchored to body so it floats above the
+     topbar; toggled by the MASTER button. Click outside to close. -->
+<div id="masterPanel" class="master-panel" style="display:none">
+  <div class="master-panel-title">MASTER BUS</div>
+  <div class="mp-row">
+    <label>COMP THRESH</label>
+    <input type="range" min="-40" max="0" step="0.5" value="-8" id="masterCompThresh"
+           oninput="setMasterCompressor({threshold: parseFloat(this.value)}); document.getElementById('masterCompThreshVal').textContent = this.value + ' dB';">
+    <span id="masterCompThreshVal">-8 dB</span>
+  </div>
+  <div class="mp-row">
+    <label>COMP RATIO</label>
+    <input type="range" min="1" max="20" step="0.5" value="2" id="masterCompRatio"
+           oninput="setMasterCompressor({ratio: parseFloat(this.value)}); document.getElementById('masterCompRatioVal').textContent = this.value + ':1';">
+    <span id="masterCompRatioVal">2:1</span>
+  </div>
+  <div class="mp-row">
+    <label>LIM CEILING</label>
+    <input type="range" min="-12" max="0" step="0.5" value="-1" id="masterLimThresh"
+           oninput="setMasterLimiter({threshold: parseFloat(this.value)}); document.getElementById('masterLimThreshVal').textContent = this.value + ' dB';">
+    <span id="masterLimThreshVal">-1 dB</span>
+  </div>
+  <div class="master-panel-hint">Or just say "tighten the kit" / "louder mix" in the chat.</div>
 </div>
 
 <!-- Main area -->
@@ -135,6 +168,20 @@
          tracksContainer and re-creates the playheadLine element from
          scratch, so the static one was always being nuked on init. -->
     <div class="timeline-wrapper">
+      <!-- v0.8.10: hit-quantize toolbar. Snaps hit positions in place
+           on the timeline (preserves multi-bar timing). Distinct from
+           the Sequencer tab's QUANTIZE HITS button, which folds hits
+           into a single 16-step pattern. -->
+      <div class="timeline-toolbar">
+        <button class="code-btn" onclick="quantizeAllHits()" title="Snap all hits to the nearest grid subdivision">⌗ SNAP HITS</button>
+        <select id="quantizeGrid" class="grid-select" onchange="setQuantizeGrid(this.value)" title="Grid resolution">
+          <option value="4">1/4</option>
+          <option value="8">1/8</option>
+          <option value="16" selected>1/16</option>
+          <option value="32">1/32</option>
+        </select>
+        <span class="tl-tool-hint">click empty space to add a hit · click marker to delete</span>
+      </div>
       <div class="bar-ruler" id="barRuler"></div>
       <div class="tracks-container" id="tracksContainer"></div>
     </div>
@@ -181,7 +228,7 @@
       <div class="panel-content" id="tab-code">
         <div class="code-area">
           <div class="code-editor-wrap">
-            <textarea class="code-editor" id="codeEditor" spellcheck="false">// Jarvis v0.8.1 — full API + plugin stubs
+            <textarea class="code-editor" id="codeEditor" spellcheck="false">// Jarvis v0.8.7 — full API + plugin stubs
 // Every voice/pad action is logged here as code
 
 // Example: effects (legacy setters — still work, but LLM uses pluginSetParam)
@@ -249,12 +296,13 @@
   plugins.js       → depends on state, plugin-memory
   audio.js         → depends on state, plugins (via toneNodes reference)
   samples.js       → depends on state, audio
-  api.js           → depends on state, audio, plugins
-  transport.js     → depends on state, audio, api, samples
-  sequencer.js     → depends on state, audio, transport
+  api.js           → depends on state, audio, plugins, history (executeCode batches)
+  transport.js     → depends on state, audio, api, samples, history (pushUndo)
+  sequencer.js     → depends on state, audio, transport, history
   ui.js            → depends on state, plugin-memory
   live-code.js     → depends on api (executeCode)
-  llm.js           → depends on api, ui, plugin-memory, config, sequencer
+  llm.js           → depends on api, ui, plugin-memory, config, sequencer, history
+  history.js       → depends on state, plugins (toneNodes/plugins refs)
   main.js          → init — must be last
 -->
 <script src="state.js"></script>
@@ -263,12 +311,15 @@
 <script src="plugins.js"></script>
 <script src="audio.js"></script>
 <script src="samples.js"></script>
+<script src="history.js"></script>
 <script src="api.js"></script>
 <script src="transport.js"></script>
 <script src="sequencer.js"></script>
 <script src="ui.js"></script>
 <script src="live-code.js"></script>
 <script src="llm.js"></script>
+<script src="export.js"></script>
+<script src="project.js"></script>
 <script src="main.js"></script>
 </body>
 </html>

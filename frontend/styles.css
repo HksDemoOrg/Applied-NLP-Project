@@ -1,4 +1,4 @@
-  :root {
+:root {
     --lime: #CCFF00;
     --black: #060608;
     --dark: #0d0d10;
@@ -47,12 +47,53 @@
   }
   .transport-btn:hover { border-color: #444; color: #eee; }
   .transport-btn.active { background: var(--lime); color: var(--black); border-color: var(--lime); }
+  /* v0.8.9: disabled state for undo/redo when their stack is empty */
+  .transport-btn:disabled { opacity: 0.3; cursor: not-allowed; }
+  .transport-btn:disabled:hover { border-color: var(--border); color: #aaa; }
   .status-dot {
     width: 8px; height: 8px; border-radius: 50%;
     background: #222; transition: all 0.2s;
   }
   .status-dot.recording { background: var(--red); box-shadow: 0 0 8px var(--red); animation: blink 1s infinite; }
   .status-dot.active { background: var(--lime); box-shadow: 0 0 8px var(--lime); }
+  /* v0.8.16: visual metronome — pulses on every quarter note while playing */
+  .metronome-dot {
+    width: 6px; height: 6px; border-radius: 50%;
+    background: #1a1a1a; transition: background 0.08s, box-shadow 0.08s, transform 0.08s;
+  }
+  .metronome-dot.beat {
+    background: var(--lime);
+    box-shadow: 0 0 6px var(--lime);
+    transform: scale(1.4);
+  }
+  /* v0.8.16: master FX popover panel */
+  .master-panel {
+    position: absolute; top: 56px; right: 130px;
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 6px; padding: 14px;
+    z-index: 100; min-width: 280px;
+    box-shadow: 0 6px 24px rgba(0,0,0,0.6);
+  }
+  .master-panel-title {
+    font-family: 'DM Mono'; font-size: 9px; letter-spacing: 2px;
+    color: #888; margin-bottom: 10px;
+  }
+  .master-panel .mp-row {
+    display: flex; align-items: center; gap: 8px; margin: 8px 0;
+  }
+  .master-panel .mp-row label {
+    font-family: 'DM Mono'; font-size: 9px; color: #aaa;
+    flex-shrink: 0; width: 90px; letter-spacing: 1px;
+  }
+  .master-panel .mp-row input[type="range"] { flex: 1; cursor: pointer; }
+  .master-panel .mp-row span {
+    font-family: 'DM Mono'; font-size: 10px; color: #ccc;
+    min-width: 56px; text-align: right;
+  }
+  .master-panel-hint {
+    font-family: 'DM Mono'; font-size: 9px; color: #444;
+    margin-top: 10px; font-style: italic;
+  }
   @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.3} }
 
   /* Tab bar for bottom panels */
@@ -201,6 +242,24 @@
 
   /* Timeline */
   .timeline-wrapper { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+  /* v0.8.10: snap-hits toolbar above the bar ruler */
+  .timeline-toolbar {
+    display: flex; align-items: center; gap: 8px;
+    padding: 6px 10px 6px 140px;
+    background: #08080c; border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  .timeline-toolbar .grid-select {
+    background: var(--card); border: 1px solid var(--border);
+    color: #ccc; font-family: 'DM Mono'; font-size: 10px;
+    letter-spacing: 1px; padding: 4px 6px; border-radius: 4px;
+    cursor: pointer;
+  }
+  .timeline-toolbar .grid-select:hover { border-color: #444; }
+  .timeline-toolbar .tl-tool-hint {
+    font-family: 'DM Mono'; font-size: 9px; color: #333;
+    letter-spacing: 1px; margin-left: 4px;
+  }
   .bar-ruler {
     height: 26px; background: #0a0a0f;
     border-bottom: 1px solid var(--border);
@@ -277,6 +336,27 @@
     position: absolute; top: 8px; bottom: 8px;
     width: 5px; border-radius: 3px; opacity: 0.9;
     z-index: 2;
+    /* v0.8.9: clickable to delete; widen on hover so the 5px target is reachable */
+    cursor: pointer;
+    transition: width 0.08s ease, opacity 0.08s ease;
+  }
+  .hit-marker:hover {
+    width: 9px;
+    opacity: 1;
+  }
+  /* v0.8.11: dragging state — wider, semi-transparent, on top */
+  .hit-marker.dragging {
+    width: 9px;
+    opacity: 0.55;
+    z-index: 5;
+    cursor: grabbing;
+  }
+  /* v0.8.15: selected — bright outline (shift+click toggles) */
+  .hit-marker.selected {
+    width: 9px;
+    box-shadow: 0 0 4px #fff, 0 0 8px #fff !important;
+    outline: 1.5px solid #fff;
+    z-index: 4;
   }
 
   /* Bottom panel tabs */

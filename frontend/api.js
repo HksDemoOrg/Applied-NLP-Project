@@ -3,6 +3,10 @@
 // Used by the manual code editor and kept available for back-compat.
 // The LLM paths now prefer pluginSetParam (see llm.js).
 //
+// v0.8.9 changes
+//   - buildApi exposes addHit / removeHit so the LLM and the manual code
+//     editor can edit the timeline (insert/delete hits on a channel).
+//
 // v0.8.1 changes
 //   - Removed connectHeavyFx() calls (function no longer exists; chain is
 //     fully wired at synth init in audio.js).
@@ -165,6 +169,33 @@ function adjustVol(target, delta) {
   });
 }
 
+// v0.8.15: master bus controls. Writes to the live nodes if initialized.
+// Keys mirror Tone.Compressor/Limiter param names so the LLM can map
+// natural-language descriptors (e.g. "tighten the kit" → threshold -12,
+// ratio 4) without inventing custom parameter names.
+function setMasterCompressor(params) {
+  if (!masterCompressor) { addLog('JARVIS', 'Master bus not ready — wait for synth init', null); return; }
+  if (typeof params !== 'object' || params === null) return;
+  if (typeof params.threshold === 'number') masterCompressor.threshold.value = params.threshold;
+  if (typeof params.ratio === 'number')     masterCompressor.ratio.value     = clamp(params.ratio, 1, 20);
+  if (typeof params.attack === 'number')    masterCompressor.attack.value    = clamp(params.attack, 0.001, 1);
+  if (typeof params.release === 'number')   masterCompressor.release.value   = clamp(params.release, 0.001, 5);
+  if (typeof params.knee === 'number')      masterCompressor.knee.value      = clamp(params.knee, 0, 40);
+  addLog('JARVIS', `Master compressor: ${JSON.stringify(params)}`, null);
+  emitCode(`setMasterCompressor(${JSON.stringify(params)})`);
+}
+
+function setMasterLimiter(params) {
+  if (!masterLimiter) { addLog('JARVIS', 'Master bus not ready — wait for synth init', null); return; }
+  if (typeof params !== 'object' || params === null) return;
+  if (typeof params.threshold === 'number') {
+    // Tone.Limiter.threshold is a Param in dB
+    masterLimiter.threshold.value = clamp(params.threshold, -60, 0);
+  }
+  addLog('JARVIS', `Master limiter: ${JSON.stringify(params)}`, null);
+  emitCode(`setMasterLimiter(${JSON.stringify(params)})`);
+}
+
 function getProjectState() {
   if (projectState.plugins) {
     TRACKS.forEach(ch => {
@@ -208,6 +239,25 @@ function buildApi() {
     getProjectState: () => { const s = getProjectState(); codeLog('ok', '// getProjectState() ✓'); return s; },
     setFocus:        (m) => { setFocus(m);                codeLog('ok', `// setFocus('${m}') ✓`); },
     adjustVol:       (ch, d) => { adjustVol(ch, d);       codeLog('ok', `// adjustVol('${ch}', ${d}) ✓`); },
+    // v0.8.9: hit editing — LLM can now phrase "add a kick on beat 2" or
+    // "remove the snare around 3.5s" as direct API calls.
+    addHit:          (ch, t, v) => { addHit(ch, t, v);    codeLog('ok', `// addHit('${ch}', ${t}${v==null?'':', '+v}) ✓`); },
+    removeHit:       (ch, t) => { removeHit(ch, t);       codeLog('ok', `// removeHit('${ch}', ${t}) ✓`); },
+    // v0.8.11: moveHit (also used by drag-to-reposition on the timeline)
+    moveHit:         (ch, fromT, toT) => { moveHit(ch, fromT, toT); codeLog('ok', `// moveHit('${ch}', ${fromT}, ${toT}) ✓`); },
+    // v0.8.12: per-hit velocity
+    setHitVelocity:  (ch, t, v) => { setHitVelocity(ch, t, v); codeLog('ok', `// setHitVelocity('${ch}', ${t}, ${v}) ✓`); },
+    // v0.8.13: render loop offline and download as 16-bit PCM WAV
+    exportLoopWav:   () => { exportLoopWav(); codeLog('ok', `// exportLoopWav() ✓ (async — check downloads)`); },
+    // v0.8.14: save project to JSON / open file picker to load
+    saveProject:     () => { saveProject(); codeLog('ok', `// saveProject() ✓`); },
+    loadProject:     () => { triggerLoadProjectDialog(); codeLog('ok', `// loadProject() ✓ (open file picker)`); },
+    // v0.8.15: master bus
+    setMasterCompressor: (p) => { setMasterCompressor(p); codeLog('ok', `// setMasterCompressor(${JSON.stringify(p)}) ✓`); },
+    setMasterLimiter:    (p) => { setMasterLimiter(p);    codeLog('ok', `// setMasterLimiter(${JSON.stringify(p)}) ✓`); },
+    // v0.8.10: hit-position quantize (snap in place, preserves multi-bar timing).
+    quantizeHits:    (ch, g, a) => { quantizeHits(ch, g, a);    codeLog('ok', `// quantizeHits('${ch}', ${g||16}, ${a==null?1:a}) ✓`); },
+    quantizeAllHits: (g, a)     => { quantizeAllHits(g, a);     codeLog('ok', `// quantizeAllHits(${g||16}, ${a==null?1:a}) ✓`); },
     pluginSetParam: (ch, plugin, param, val) => {
       const r = pluginSetParam(ch, plugin, param, val);
       codeLog('ok', `// pluginSetParam('${ch}', '${plugin}', '${param}', ${JSON.stringify(val)}) ✓`);
@@ -223,6 +273,11 @@ function buildApi() {
 }
 
 function executeCode(codeString) {
+  // v0.8.9 undo: one RUN press = one undo step regardless of how many
+  // setX/pluginSetParam/addHit/etc. calls the code contains. startBatch
+  // captures one snapshot at entry; nested pushUndo() calls no-op while
+  // inside the batch.
+  if (typeof startBatch === 'function') startBatch();
   try {
     const api = buildApi();
     const fn = new Function(...Object.keys(api), codeString);
@@ -231,6 +286,8 @@ function executeCode(codeString) {
   } catch(err) {
     codeLog('err', `// Error: ${err.message}`);
     return { ok: false, error: err.message };
+  } finally {
+    if (typeof endBatch === 'function') endBatch();
   }
 }
 

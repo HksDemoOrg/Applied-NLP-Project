@@ -22,6 +22,12 @@
 // ─────────────────────────────────────────────
 
 let kickSynth, snareSynth, hihatSynth, clapSynth;
+// v0.8.15: master bus nodes. Declared at module scope so other files
+// (api.js, export.js, future master-FX UI) can poke at them. Built in
+// initSynths before any channel chain so createFxChain has a target.
+let masterCompressor = null;
+let masterLimiter    = null;
+let masterBusIn      = null; // alias: per-channel chains terminate here
 const toneNodes = {};
 
 // Serialize concurrent initSynths calls (e.g. main.js init racing with
@@ -43,24 +49,39 @@ async function initSynths() {
     // toggleRecord / togglePlay / manualHit (transport.js v0.8.2).
     Tone.start().catch(() => {});
 
+    // v0.8.15: master bus — glue compressor + brickwall limiter between
+    // all per-channel gains and Tone.Destination. Per-channel chains now
+    // connect to `masterBusIn` instead of going straight to Destination,
+    // so the comp/limiter sees the sum of the kit and prevents
+    // inter-sample peaks from clipping. Defaults are gentle and the
+    // user can tweak via setMasterCompressor / setMasterLimiter.
+    masterCompressor = new Tone.Compressor({
+      threshold: -8, ratio: 2, attack: 0.005, release: 0.1, knee: 6
+    });
+    masterLimiter = new Tone.Limiter(-1); // -1 dBFS ceiling
+    masterCompressor.connect(masterLimiter);
+    masterLimiter.toDestination();
+    masterBusIn = masterCompressor; // alias used by createFxChain below
+
     function createFxChain(name, synth, initialVol) {
       const eq = new Tone.EQ3({ low: 0, mid: 0, high: 0, lowFrequency: 400, highFrequency: 2500 });
       const filter = new Tone.Filter({ frequency: 20000, type: 'lowpass' });
       const compressor = new Tone.Compressor({ threshold: -24, ratio: 2, attack: 0.02, release: 0.25 });
-      // v0.8.5: wet=1 by default. Tone.Distortion at distortion=0 with
-      // wet=1 is identity (the waveshaper curve is linear) — so this is
-      // audibly the same as wet=0 at startup, but means LLM commands like
-      // "make kick more distorted" that only touch the Drive parameter
-      // become audible without also having to set Mix. Reverb is left
-      // wet=0 because Tone.Freeverb with wet=1 is "100% wet, no dry,"
-      // which IS audibly different and not what users expect by default.
-      const distortion = new Tone.Distortion({ distortion: 0, wet: 1 });
+      const distortion = new Tone.Distortion({ distortion: 0 });
+      // v0.8.7: set wet explicitly after construction. Tone.js 14.x silently
+      // ignores the `wet` option passed to Effect subclass constructors when
+      // the AudioContext is still suspended at build time — the internal
+      // Signal.setValueAtTime call is a no-op and .value reads back as 0.
+      // Explicit post-construction assignment always sticks.
+      distortion.wet.value = 1;
       const reverb = new Tone.Freeverb({ roomSize: 0.5, dampening: 3000 });
       reverb.wet.value = 0;
       const gain = new Tone.Gain(volumeToGain(initialVol));
 
-      // Full chain wired at init — no more lazy connectHeavyFx splicing.
-      synth.chain(eq, filter, compressor, distortion, reverb, gain, Tone.Destination);
+      // v0.8.15: terminate the per-channel chain at the master bus, not
+      // at Tone.Destination. The master chain → Destination is wired
+      // above before any channel is built.
+      synth.chain(eq, filter, compressor, distortion, reverb, gain, masterBusIn);
 
       toneNodes[name] = { synth, eq, filter, compressor, distortion, reverb, gain };
     }
@@ -137,8 +158,11 @@ function triggerDrum(type, fromDetection = false) {
     const t = isPlaying
       ? (Tone.Transport.ticks / (Tone.Transport.PPQ * 120 / 60)) % TIMELINE_S
       : (Date.now() - recordStart) / 1000;
-    hitLog[type].push(t);
-    renderHitMarker(type, t);
+    // v0.8.12: store {t, v} objects. Live/mic-detected hits default to
+    // velocity 1.0 — deriving velocity from peak detection energy is a
+    // future polish item (Bug C work in audio.js).
+    hitLog[type].push(makeHit(t, 1.0));
+    renderHitMarker(type, t, 1.0);
 
     if (isPlaying) {
       // scheduleAllHits self-clears via clearScheduledHits — no longer

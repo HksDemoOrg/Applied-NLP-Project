@@ -3,6 +3,13 @@
 // These model real plugins with their actual parameter names.
 // Internally they map to the Tone.js nodes. The STE exploration
 // loop must discover the correct parameter names through errors.
+//
+// v0.8.8 fix
+//   ValhallaRoom._applyToTone for HiCut/Dampening was assigning a raw
+//   number to nodes.reverb.dampening, which in Tone.js 14.x is a
+//   Tone.Signal. That replaced the Signal object with a number — the
+//   first call broke the param permanently for that channel (subsequent
+//   reads of `.dampening.value` would crash). Now writes through `.value`.
 // ─────────────────────────────────────────────
 
 class PluginStub {
@@ -74,7 +81,12 @@ class ValhallaRoom extends PluginStub {
       case 'DecayTime':
       case 'Size':      nodes.reverb.roomSize.value = clamp(this._values.Size / 100 * 0.5 + (this._values.DecayTime / 10) * 0.5, 0, 1); break;
       case 'HiCut':
-      case 'Dampening': nodes.reverb.dampening = clamp(this._values.Dampening / 100 * 10000 + (20000 - this._values.HiCut) * 0.5, 200, 15000); break;
+      // v0.8.8: `nodes.reverb.dampening = X` was assigning a number to a
+      // Tone.Signal property, replacing the Signal object with a plain
+      // number — first call broke the param permanently for the channel
+      // (subsequent reads of `.dampening.value` would crash, audio
+      // unchanged). Write through `.value` like the other params.
+      case 'Dampening': nodes.reverb.dampening.value = clamp(this._values.Dampening / 100 * 10000 + (20000 - this._values.HiCut) * 0.5, 200, 15000); break;
     }
   }
 }
@@ -210,6 +222,14 @@ function pluginSetParam(channel, pluginType, paramName, value) {
     const available = Object.keys(plugins[channel]).join(', ');
     throw new Error(`Unknown plugin type '${pluginType}' on ${channel}. Available: ${available}`);
   }
+  // v0.8.9 undo: snapshot before applying. In practice every caller is
+  // wrapped in a batch (executeCode or routeCmd), so this pushUndo no-ops
+  // and the batch's single pre-command snapshot is what gets stored.
+  // The only path where this pushUndo actually fires is a direct console
+  // call to pluginSetParam — those become individually undoable.
+  // If setParam throws, the captured snapshot equals the unchanged state,
+  // so undo is a harmless no-op rather than data corruption.
+  if (typeof pushUndo === 'function') pushUndo();
   const result = plugins[channel][pluginType].setParam(paramName, value);
   projectState.plugins[channel][pluginType] = plugins[channel][pluginType].getParams();
   pluginMemory.recordSuccess(plugins[channel][pluginType]._name, paramName, value);

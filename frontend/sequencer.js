@@ -1,5 +1,5 @@
 // ─────────────────────────────────────────────
-// sequencer.js — 1-bar step sequencer
+// sequencer.js — 1-bar step sequencer + hit quantization
 //
 // State model: each channel has a 16-step pattern array (already in
 // projectState.channels[ch].pattern). The sequencer renders a clickable
@@ -7,6 +7,16 @@
 //
 // Lives ALONGSIDE the existing free-time hit log. Both can play together:
 // the hitLog plays once-through, the pattern loops every bar.
+//
+// v0.8.10 additions
+//   quantizeHits / quantizeAllHits / setQuantizeGrid — snap hitLog
+//   positions to a grid in place (preserves multi-bar timing). Distinct
+//   from quantizeChannelToPattern below, which folds hits into a single
+//   16-step pattern.
+//
+// v0.8.9 additions
+//   toggleStep / setPatternForChannel / clearPattern now snapshot for
+//   undo before mutating the pattern.
 //
 // v0.8.1 change: stopPatternPlayback now also clears Tone.Transport.loop
 // if hit playback isn't using it (previously left it true, which was
@@ -19,6 +29,7 @@ let patternLoopId = null;
 // Toggle a single step in a channel's pattern
 function toggleStep(channel, stepIdx) {
   if (!projectState.channels[channel]) return;
+  if (typeof pushUndo === 'function') pushUndo(); // v0.8.9 undo
   const pat = projectState.channels[channel].pattern;
   pat[stepIdx] = pat[stepIdx] ? 0 : 1;
   updateStepCell(channel, stepIdx);
@@ -29,6 +40,7 @@ function toggleStep(channel, stepIdx) {
 function setPatternForChannel(channel, steps) {
   if (!projectState.channels[channel]) return;
   if (!Array.isArray(steps) || steps.length !== 16) return;
+  if (typeof pushUndo === 'function') pushUndo(); // v0.8.9 undo
   projectState.channels[channel].pattern = steps.map(s => s ? 1 : 0);
   renderSequencerRow(channel);
 }
@@ -36,6 +48,7 @@ function setPatternForChannel(channel, steps) {
 // Clear a channel's pattern
 function clearPattern(channel) {
   if (!projectState.channels[channel]) return;
+  if (typeof pushUndo === 'function') pushUndo(); // v0.8.9 undo
   projectState.channels[channel].pattern = new Array(16).fill(0);
   renderSequencerRow(channel);
   emitCode(`clearPattern('${channel}')`);
@@ -194,7 +207,8 @@ function quantizeChannelToPattern(channel) {
   // For typical recordings (the user beatboxed for 4-8 bars), this captures
   // the recurring rhythm pattern.
   const pattern = new Array(16).fill(0);
-  for (const t of hits) {
+  for (const h of hits) {
+    const t = hitT(h); // v0.8.12: tolerate {t, v} object form
     const tInBar = ((t % barSec) + barSec) % barSec;
     const stepIdx = Math.round(tInBar / stepSec) % 16;
     pattern[stepIdx] = 1;
@@ -216,4 +230,86 @@ function quantizeAllToPattern() {
     }
   });
   if (!any) addLog('JARVIS', 'No hits recorded yet. Beatbox a rhythm first, then click QUANTIZE.', null);
+}
+
+// ─────────────────────────────────────────────
+// v0.8.10 — QUANTIZE HITS (snap-in-place, preserves multi-bar timing)
+//
+// Different from quantizeChannelToPattern above: that function folds
+// multi-bar hits into a single 16-step pattern (destroys timing detail).
+// quantizeHits keeps hits as hits on the timeline but snaps each one's
+// t-value toward the nearest grid subdivision. amount=1 is full snap,
+// amount=0 is no change, in between is linear interpolation (Ableton-
+// style "soft quantize").
+//
+// Grid is expressed at REFERENCE BPM 120 so it stays in the same
+// coordinate frame as scheduling and the playhead. 1/16 at 120 BPM =
+// 60/120/4 = 0.125s. At a different playback BPM the audio wall-clock
+// timing follows BPM, but the *positions on the timeline* are stable.
+// ─────────────────────────────────────────────
+const QUANTIZE_REFERENCE_BPM = 120;
+let _quantizeGrid = 16; // 4, 8, 16, 32 — also exposed via setQuantizeGrid
+
+function _gridStepSec(gridDiv) {
+  // gridDiv = how many subdivisions per beat * 1/4. 4 = quarter, 16 = sixteenth.
+  // beatSec at reference 120 = 0.5. stepSec = beatSec * 4 / gridDiv.
+  const beatSec = 60 / QUANTIZE_REFERENCE_BPM;
+  return beatSec * 4 / gridDiv;
+}
+
+function quantizeHits(channel, gridDiv, amount) {
+  if (!TRACKS.includes(channel)) { codeLog('err', `// quantizeHits: unknown channel '${channel}'`); return 0; }
+  gridDiv = gridDiv || _quantizeGrid;
+  amount = (typeof amount === 'number') ? clamp(amount, 0, 1) : 1;
+  const hits = hitLog[channel];
+  if (!hits || hits.length === 0) return 0;
+
+  if (typeof pushUndo === 'function') pushUndo();
+
+  const stepSec = _gridStepSec(gridDiv);
+  let moved = 0;
+  for (let i = 0; i < hits.length; i++) {
+    // v0.8.12: hits are {t, v} objects (tolerates legacy bare-number entries)
+    const t = hitT(hits[i]);
+    const v = hitV(hits[i]);
+    const snapped = Math.round(t / stepSec) * stepSec;
+    const newT = clamp(t + amount * (snapped - t), 0, TIMELINE_S);
+    if (Math.abs(newT - t) > 1e-6) moved++;
+    hits[i] = makeHit(newT, v);
+  }
+  hits.sort((a, b) => hitT(a) - hitT(b));
+  if (typeof renderAllMarkers === 'function') renderAllMarkers(channel);
+  if (isPlaying && typeof scheduleAllHits === 'function') scheduleAllHits();
+
+  emitCode(`quantizeHits('${channel}', ${gridDiv}, ${amount.toFixed(2)}) // ${moved} of ${hits.length} moved`);
+  return moved;
+}
+
+function quantizeAllHits(gridDiv, amount) {
+  gridDiv = gridDiv || _quantizeGrid;
+  amount = (typeof amount === 'number') ? amount : 1;
+  // Batch so one click of the Q button = one undo step, not 4.
+  if (typeof startBatch === 'function') startBatch();
+  let totalMoved = 0, anyHits = false;
+  TRACKS.forEach(ch => {
+    if ((hitLog[ch] || []).length > 0) {
+      anyHits = true;
+      totalMoved += quantizeHits(ch, gridDiv, amount);
+    }
+  });
+  if (typeof endBatch === 'function') endBatch();
+  if (!anyHits) {
+    addLog('JARVIS', 'No hits to quantize yet. Record or click some in first.', null);
+    return;
+  }
+  addLog('JARVIS', `Snapped ${totalMoved} hits to 1/${gridDiv} at ${Math.round(amount * 100)}% strength.`, null);
+  showToast(`Quantized 1/${gridDiv}`);
+}
+
+function setQuantizeGrid(div) {
+  div = parseInt(div);
+  if (![4, 8, 16, 32].includes(div)) return;
+  _quantizeGrid = div;
+  const sel = document.getElementById('quantizeGrid');
+  if (sel && parseInt(sel.value) !== div) sel.value = String(div);
 }

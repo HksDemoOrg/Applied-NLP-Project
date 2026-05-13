@@ -1,6 +1,11 @@
 // ─────────────────────────────────────────────
 // llm.js — command classifier + LLM routing (STE + subjective paths)
 //
+// v0.8.9 changes
+//   - JARVIS_SYSTEM_PROMPT documents addHit / removeHit so the subjective
+//     path can translate commands like "add a kick on beat 2" or "remove
+//     the snare around 3 seconds" into precise API calls.
+//
 // v0.8.1 changes
 //   - Removed broken renderPatternAsHits (BPM-independent stepDur math —
 //     would have spread 16 steps across 16 seconds at 120 BPM = 8 bars).
@@ -88,7 +93,15 @@ function routeCmd(cmd) {
 
   addLog('JARVIS', `[${path.toUpperCase()}] → ${path === 'functional' ? 'STE plugin path' : 'subjective/descriptor path'}`, null);
   const runner = path === 'functional' ? processFunctionalCmd : processSubjectiveCmd;
-  runner(cmd).finally(() => document.getElementById('jarvis-thinking')?.remove());
+  // v0.8.9 undo: one LLM command = one undo step. The outer batch captures
+  // a single pre-command snapshot. Inner executeCode batches nest harmlessly
+  // (their startBatch sees depth>0 and skips pushing). Retries don't add
+  // snapshots either, since pushUndo() inside the batch is a no-op.
+  if (typeof startBatch === 'function') startBatch();
+  runner(cmd).finally(() => {
+    document.getElementById('jarvis-thinking')?.remove();
+    if (typeof endBatch === 'function') endBatch();
+  });
 }
 
 // ─────────────────────────────────────────────
@@ -255,6 +268,31 @@ UTILITY API (non-plugin):
   setPattern(channel, [16 zeros/ones])
   adjustVol(channel, delta)  // use 'all' as channel to affect everything
   clearAll()
+
+HIT EDITING (v0.8.9 / v0.8.12):
+  addHit(channel, t, v?)       // place a hit at time t with optional velocity v (0..1, default 1)
+  removeHit(channel, t)        // remove the hit closest to t (within 10ms)
+  moveHit(channel, fromT, toT) // relocate the hit closest to fromT, place it at toT
+  setHitVelocity(channel, t, v) // set velocity (0..1) of the hit closest to t
+  // At reference BPM 120, 1 beat = 0.5s. Beat 1 of bar 1 = 0s, beat 3 = 1.0s, etc.
+  // The loop is 16 musical-seconds-at-120 = 32 beats = 8 bars of 4/4.
+  // hitLog entries are now {t, v} objects — v=1 is full strike, v=0.5 is half-strength.
+
+MASTER BUS (v0.8.15):
+  setMasterCompressor({ threshold, ratio, attack, release, knee }) // glue comp on the kit sum
+  setMasterLimiter({ threshold })                                  // brickwall ceiling in dB
+  // Both default to gentle settings. Use master comp for "tighten/glue the mix",
+  // limiter to prevent peaks/clipping. Threshold is in dB (negative).
+
+PROJECT I/O (v0.8.13 / v0.8.14 / v0.8.16):
+  exportLoopWav()  // render the loop offline → download .wav (samples included as of v0.8.16)
+  saveProject()    // serialize project → download .json
+  loadProject()    // open file picker, load a .json project
+
+HIT QUANTIZE (v0.8.10):
+  quantizeHits(channel, gridDiv, amount)    // snap one channel's hits to nearest 1/gridDiv
+  quantizeAllHits(gridDiv, amount)          // same, all channels at once
+  // gridDiv ∈ {4, 8, 16, 32} (default 16). amount ∈ 0..1 (default 1 = full snap, 0.5 = halfway).
 
 TRANSLATING SUBJECTIVE DESCRIPTORS:
   Translate each descriptor into 1-4 pluginSetParam calls that achieve the sound.

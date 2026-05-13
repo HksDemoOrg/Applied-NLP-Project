@@ -100,9 +100,20 @@ function resetChannelToSynth(channel) {
 
 // Trigger a channel — dispatches to synth or sample based on mode.
 // `time` is optional (Tone.Transport time for scheduled playback).
-function triggerChannel(channel, time) {
+// v0.8.12: `velocity` (0..1) scales the sample player's output gain.
+// Tone.Player has no per-trigger velocity arg, so we set its dB volume
+// just before restart(). Because each retrigger choke-stops the prior
+// instance, setting volume.value doesn't cross-contaminate playbacks.
+function triggerChannel(channel, time, velocity) {
   const src = channelSource[channel];
   if (src.mode === 'sample' && src.player && src.player.loaded) {
+    if (typeof velocity === 'number') {
+      try {
+        // Tone.gainToDb(0) is -Infinity which Tone treats fine, but we
+        // clamp the lower bound to keep things sane.
+        src.player.volume.value = Tone.gainToDb(clamp(velocity, 0.001, 1));
+      } catch(e) {}
+    }
     // restart() stops current playback (if any) and starts fresh — avoids
     // the silent-drop problem where Player.start() throws when called on
     // an already-playing instance and we'd swallow it in catch.
