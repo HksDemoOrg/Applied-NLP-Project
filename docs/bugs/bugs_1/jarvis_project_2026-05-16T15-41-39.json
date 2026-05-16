@@ -1,0 +1,652 @@
+{
+  "version": "jarvis-v0.8.14",
+  "savedAt": "2026-05-16T15:41:39.635Z",
+  "bpm": 120,
+  "hitLog": {
+    "kick": [],
+    "snare": [],
+    "hihat": [],
+    "clap": [
+      {
+        "t": 0.574,
+        "v": 1
+      },
+      {
+        "t": 0.721,
+        "v": 1
+      },
+      {
+        "t": 0.884,
+        "v": 1
+      },
+      {
+        "t": 1.044,
+        "v": 1
+      },
+      {
+        "t": 1.214,
+        "v": 1
+      },
+      {
+        "t": 1.42,
+        "v": 1
+      },
+      {
+        "t": 2.081,
+        "v": 1
+      },
+      {
+        "t": 2.252,
+        "v": 1
+      },
+      {
+        "t": 2.413,
+        "v": 1
+      },
+      {
+        "t": 2.573,
+        "v": 1
+      },
+      {
+        "t": 2.74,
+        "v": 1
+      },
+      {
+        "t": 2.896,
+        "v": 1
+      },
+      {
+        "t": 3.072,
+        "v": 1
+      }
+    ]
+  },
+  "channels": {
+    "kick": {
+      "volume": 80,
+      "mute": false,
+      "solo": false,
+      "pattern": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "swing": 0,
+      "velocity": 0.8,
+      "eq": {
+        "highCut": 20000,
+        "lowShelf": 0,
+        "midFreq": 1000,
+        "midGain": 0
+      },
+      "compressor": {
+        "attack": 20,
+        "release": 250,
+        "ratio": 2,
+        "threshold": -24
+      },
+      "reverb": {
+        "wet": 0,
+        "roomSize": 0.5
+      },
+      "distortion": {
+        "amount": 0,
+        "type": "overdrive"
+      },
+      "saturation": {
+        "amount": 0
+      },
+      "noise": {
+        "amount": 0
+      }
+    },
+    "snare": {
+      "volume": 75,
+      "mute": false,
+      "solo": false,
+      "pattern": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "swing": 0,
+      "velocity": 0.8,
+      "eq": {
+        "highCut": 20000,
+        "lowShelf": 0,
+        "midFreq": 1000,
+        "midGain": 0
+      },
+      "compressor": {
+        "attack": 20,
+        "release": 250,
+        "ratio": 2,
+        "threshold": -24
+      },
+      "reverb": {
+        "wet": 0,
+        "roomSize": 0.5
+      },
+      "distortion": {
+        "amount": 0,
+        "type": "overdrive"
+      },
+      "saturation": {
+        "amount": 0
+      },
+      "noise": {
+        "amount": 0
+      }
+    },
+    "hihat": {
+      "volume": 65,
+      "mute": false,
+      "solo": false,
+      "pattern": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "swing": 0,
+      "velocity": 0.8,
+      "eq": {
+        "highCut": 20000,
+        "lowShelf": 0,
+        "midFreq": 1000,
+        "midGain": 0
+      },
+      "compressor": {
+        "attack": 20,
+        "release": 250,
+        "ratio": 2,
+        "threshold": -24
+      },
+      "reverb": {
+        "wet": 0,
+        "roomSize": 0.5
+      },
+      "distortion": {
+        "amount": 0,
+        "type": "overdrive"
+      },
+      "saturation": {
+        "amount": 0
+      },
+      "noise": {
+        "amount": 0
+      }
+    },
+    "clap": {
+      "volume": 70,
+      "mute": false,
+      "solo": false,
+      "pattern": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "swing": 0,
+      "velocity": 0.8,
+      "eq": {
+        "highCut": 20000,
+        "lowShelf": 0,
+        "midFreq": 1000,
+        "midGain": 0
+      },
+      "compressor": {
+        "attack": 20,
+        "release": 250,
+        "ratio": 2,
+        "threshold": -24
+      },
+      "reverb": {
+        "wet": 0,
+        "roomSize": 0.5
+      },
+      "distortion": {
+        "amount": 0,
+        "type": "overdrive"
+      },
+      "saturation": {
+        "amount": 0
+      },
+      "noise": {
+        "amount": 0
+      }
+    }
+  },
+  "plugins": {
+    "kick": {
+      "reverb": {
+        "plugin": "ValhallaRoom",
+        "channel": "kick",
+        "params": {
+          "Mix": 0,
+          "PreDelay": 20,
+          "DecayTime": 1.5,
+          "Size": 50,
+          "HiCut": 12000,
+          "Dampening": 50,
+          "Depth": 30
+        }
+      },
+      "compressor": {
+        "plugin": "FabFilter Pro-C",
+        "channel": "kick",
+        "params": {
+          "Threshold": -24,
+          "Ratio": 2,
+          "Attack": 10,
+          "Release": 250,
+          "Knee": 12,
+          "Range": -60,
+          "Lookahead": 0,
+          "Hold": 0,
+          "WetGain": 0,
+          "Style": "Clean"
+        }
+      },
+      "saturation": {
+        "plugin": "Decapitator",
+        "channel": "kick",
+        "params": {
+          "Drive": 0,
+          "Style": "A",
+          "Tone": 50,
+          "LowCut": 20,
+          "HighCut": 20000,
+          "Punish": false,
+          "Steep": false,
+          "Thump": false,
+          "Output": 0,
+          "Mix": 100
+        }
+      },
+      "eq": {
+        "plugin": "Ableton EQ Eight",
+        "channel": "kick",
+        "params": {
+          "Band1_Frequency": 30,
+          "Band1_Gain": 0,
+          "Band1_Q": 0.71,
+          "Band1_Type": "LowCut",
+          "Band1_On": true,
+          "Band2_Frequency": 200,
+          "Band2_Gain": 0,
+          "Band2_Q": 0.71,
+          "Band2_Type": "Bell",
+          "Band2_On": true,
+          "Band3_Frequency": 500,
+          "Band3_Gain": 0,
+          "Band3_Q": 0.71,
+          "Band3_Type": "Bell",
+          "Band3_On": true,
+          "Band4_Frequency": 1000,
+          "Band4_Gain": 0,
+          "Band4_Q": 0.71,
+          "Band4_Type": "Bell",
+          "Band4_On": false,
+          "Band5_Frequency": 2000,
+          "Band5_Gain": 0,
+          "Band5_Q": 0.71,
+          "Band5_Type": "Bell",
+          "Band5_On": false,
+          "Band6_Frequency": 5000,
+          "Band6_Gain": 0,
+          "Band6_Q": 0.71,
+          "Band6_Type": "Bell",
+          "Band6_On": false,
+          "Band7_Frequency": 10000,
+          "Band7_Gain": 0,
+          "Band7_Q": 0.71,
+          "Band7_Type": "Bell",
+          "Band7_On": false,
+          "Band8_Frequency": 18000,
+          "Band8_Gain": 0,
+          "Band8_Q": 0.71,
+          "Band8_Type": "HighCut",
+          "Band8_On": true,
+          "Scale": 100,
+          "Output": 0
+        }
+      }
+    },
+    "snare": {
+      "reverb": {
+        "plugin": "ValhallaRoom",
+        "channel": "snare",
+        "params": {
+          "Mix": 0,
+          "PreDelay": 20,
+          "DecayTime": 1.5,
+          "Size": 50,
+          "HiCut": 12000,
+          "Dampening": 50,
+          "Depth": 30
+        }
+      },
+      "compressor": {
+        "plugin": "FabFilter Pro-C",
+        "channel": "snare",
+        "params": {
+          "Threshold": -24,
+          "Ratio": 2,
+          "Attack": 10,
+          "Release": 250,
+          "Knee": 12,
+          "Range": -60,
+          "Lookahead": 0,
+          "Hold": 0,
+          "WetGain": 0,
+          "Style": "Clean"
+        }
+      },
+      "saturation": {
+        "plugin": "Decapitator",
+        "channel": "snare",
+        "params": {
+          "Drive": 0,
+          "Style": "A",
+          "Tone": 50,
+          "LowCut": 20,
+          "HighCut": 20000,
+          "Punish": false,
+          "Steep": false,
+          "Thump": false,
+          "Output": 0,
+          "Mix": 100
+        }
+      },
+      "eq": {
+        "plugin": "Ableton EQ Eight",
+        "channel": "snare",
+        "params": {
+          "Band1_Frequency": 30,
+          "Band1_Gain": 0,
+          "Band1_Q": 0.71,
+          "Band1_Type": "LowCut",
+          "Band1_On": true,
+          "Band2_Frequency": 200,
+          "Band2_Gain": 0,
+          "Band2_Q": 0.71,
+          "Band2_Type": "Bell",
+          "Band2_On": true,
+          "Band3_Frequency": 500,
+          "Band3_Gain": 0,
+          "Band3_Q": 0.71,
+          "Band3_Type": "Bell",
+          "Band3_On": true,
+          "Band4_Frequency": 1000,
+          "Band4_Gain": 0,
+          "Band4_Q": 0.71,
+          "Band4_Type": "Bell",
+          "Band4_On": false,
+          "Band5_Frequency": 2000,
+          "Band5_Gain": 0,
+          "Band5_Q": 0.71,
+          "Band5_Type": "Bell",
+          "Band5_On": false,
+          "Band6_Frequency": 5000,
+          "Band6_Gain": 0,
+          "Band6_Q": 0.71,
+          "Band6_Type": "Bell",
+          "Band6_On": false,
+          "Band7_Frequency": 10000,
+          "Band7_Gain": 0,
+          "Band7_Q": 0.71,
+          "Band7_Type": "Bell",
+          "Band7_On": false,
+          "Band8_Frequency": 18000,
+          "Band8_Gain": 0,
+          "Band8_Q": 0.71,
+          "Band8_Type": "HighCut",
+          "Band8_On": true,
+          "Scale": 100,
+          "Output": 0
+        }
+      }
+    },
+    "hihat": {
+      "reverb": {
+        "plugin": "ValhallaRoom",
+        "channel": "hihat",
+        "params": {
+          "Mix": 0,
+          "PreDelay": 20,
+          "DecayTime": 1.5,
+          "Size": 50,
+          "HiCut": 12000,
+          "Dampening": 50,
+          "Depth": 30
+        }
+      },
+      "compressor": {
+        "plugin": "FabFilter Pro-C",
+        "channel": "hihat",
+        "params": {
+          "Threshold": -24,
+          "Ratio": 2,
+          "Attack": 10,
+          "Release": 250,
+          "Knee": 12,
+          "Range": -60,
+          "Lookahead": 0,
+          "Hold": 0,
+          "WetGain": 0,
+          "Style": "Clean"
+        }
+      },
+      "saturation": {
+        "plugin": "Decapitator",
+        "channel": "hihat",
+        "params": {
+          "Drive": 0,
+          "Style": "A",
+          "Tone": 50,
+          "LowCut": 20,
+          "HighCut": 20000,
+          "Punish": false,
+          "Steep": false,
+          "Thump": false,
+          "Output": 0,
+          "Mix": 100
+        }
+      },
+      "eq": {
+        "plugin": "Ableton EQ Eight",
+        "channel": "hihat",
+        "params": {
+          "Band1_Frequency": 30,
+          "Band1_Gain": 0,
+          "Band1_Q": 0.71,
+          "Band1_Type": "LowCut",
+          "Band1_On": true,
+          "Band2_Frequency": 200,
+          "Band2_Gain": 0,
+          "Band2_Q": 0.71,
+          "Band2_Type": "Bell",
+          "Band2_On": true,
+          "Band3_Frequency": 500,
+          "Band3_Gain": 0,
+          "Band3_Q": 0.71,
+          "Band3_Type": "Bell",
+          "Band3_On": true,
+          "Band4_Frequency": 1000,
+          "Band4_Gain": 0,
+          "Band4_Q": 0.71,
+          "Band4_Type": "Bell",
+          "Band4_On": false,
+          "Band5_Frequency": 2000,
+          "Band5_Gain": 0,
+          "Band5_Q": 0.71,
+          "Band5_Type": "Bell",
+          "Band5_On": false,
+          "Band6_Frequency": 5000,
+          "Band6_Gain": 0,
+          "Band6_Q": 0.71,
+          "Band6_Type": "Bell",
+          "Band6_On": false,
+          "Band7_Frequency": 10000,
+          "Band7_Gain": 0,
+          "Band7_Q": 0.71,
+          "Band7_Type": "Bell",
+          "Band7_On": false,
+          "Band8_Frequency": 18000,
+          "Band8_Gain": 0,
+          "Band8_Q": 0.71,
+          "Band8_Type": "HighCut",
+          "Band8_On": true,
+          "Scale": 100,
+          "Output": 0
+        }
+      }
+    },
+    "clap": {
+      "reverb": {
+        "plugin": "ValhallaRoom",
+        "channel": "clap",
+        "params": {
+          "Mix": 0,
+          "PreDelay": 20,
+          "DecayTime": 1.5,
+          "Size": 50,
+          "HiCut": 12000,
+          "Dampening": 50,
+          "Depth": 30
+        }
+      },
+      "compressor": {
+        "plugin": "FabFilter Pro-C",
+        "channel": "clap",
+        "params": {
+          "Threshold": -24,
+          "Ratio": 2,
+          "Attack": 10,
+          "Release": 250,
+          "Knee": 12,
+          "Range": -60,
+          "Lookahead": 0,
+          "Hold": 0,
+          "WetGain": 0,
+          "Style": "Clean"
+        }
+      },
+      "saturation": {
+        "plugin": "Decapitator",
+        "channel": "clap",
+        "params": {
+          "Drive": 0,
+          "Style": "A",
+          "Tone": 50,
+          "LowCut": 20,
+          "HighCut": 20000,
+          "Punish": false,
+          "Steep": false,
+          "Thump": false,
+          "Output": 0,
+          "Mix": 100
+        }
+      },
+      "eq": {
+        "plugin": "Ableton EQ Eight",
+        "channel": "clap",
+        "params": {
+          "Band1_Frequency": 30,
+          "Band1_Gain": 0,
+          "Band1_Q": 0.71,
+          "Band1_Type": "LowCut",
+          "Band1_On": true,
+          "Band2_Frequency": 200,
+          "Band2_Gain": 0,
+          "Band2_Q": 0.71,
+          "Band2_Type": "Bell",
+          "Band2_On": true,
+          "Band3_Frequency": 500,
+          "Band3_Gain": 0,
+          "Band3_Q": 0.71,
+          "Band3_Type": "Bell",
+          "Band3_On": true,
+          "Band4_Frequency": 1000,
+          "Band4_Gain": 0,
+          "Band4_Q": 0.71,
+          "Band4_Type": "Bell",
+          "Band4_On": false,
+          "Band5_Frequency": 2000,
+          "Band5_Gain": 0,
+          "Band5_Q": 0.71,
+          "Band5_Type": "Bell",
+          "Band5_On": false,
+          "Band6_Frequency": 5000,
+          "Band6_Gain": 0,
+          "Band6_Q": 0.71,
+          "Band6_Type": "Bell",
+          "Band6_On": false,
+          "Band7_Frequency": 10000,
+          "Band7_Gain": 0,
+          "Band7_Q": 0.71,
+          "Band7_Type": "Bell",
+          "Band7_On": false,
+          "Band8_Frequency": 18000,
+          "Band8_Gain": 0,
+          "Band8_Q": 0.71,
+          "Band8_Type": "HighCut",
+          "Band8_On": true,
+          "Scale": 100,
+          "Output": 0
+        }
+      }
+    }
+  }
+}
