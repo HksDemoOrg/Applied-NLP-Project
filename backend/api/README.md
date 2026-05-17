@@ -24,6 +24,7 @@ sudo apt install swi-prolog        # Ubuntu/Debian
 
 # 2. Activate the virtual environment
 cd backend
+python3 -m venv .venv
 source venv/bin/activate
 
 # 3. Install Python dependencies
