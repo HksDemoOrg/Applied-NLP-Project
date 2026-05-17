@@ -26,39 +26,43 @@ function toggleVoice() {
 function enableVoice() {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SR) {
-    addLog('JARVIS', 'Voice needs Chrome. Use the text input.', null);
+    addLog("JARVIS", "Voice needs Chrome. Use the text input.", null);
     return;
   }
   speechRec = new SR();
   speechRec.continuous = true;
   speechRec.interimResults = false;
-  speechRec.onresult = e => {
-    const t = e.results[e.results.length-1][0].transcript.trim();
-    addLog('YOU', t, null);
+  speechRec.onresult = (e) => {
+    const t = e.results[e.results.length - 1][0].transcript.trim();
+    addLog("YOU", t, null);
     routeCmd(t);
   };
-  speechRec.onerror = e => {
-    if (e.error === 'no-speech' || e.error === 'aborted') return;
-    addLog('JARVIS', `Voice error: ${e.error}`, null);
+  speechRec.onerror = (e) => {
+    if (e.error === "no-speech" || e.error === "aborted") return;
+    addLog("JARVIS", `Voice error: ${e.error}`, null);
   };
   speechRec.start();
   voiceEnabled = true;
-  document.getElementById('voiceOrb').className = 'voice-orb listening';
-  addLog('JARVIS', 'Listening. Try: "record kick", "stop", "play", "mute snare", "louder", "clear"', null);
+  document.getElementById("voiceOrb").className = "voice-orb listening";
+  addLog(
+    "JARVIS",
+    'Listening. Try: "record kick", "stop", "play", "mute snare", "louder", "clear"',
+    null
+  );
 }
 
 function disableVoice() {
   if (speechRec) speechRec.stop();
   voiceEnabled = false;
-  document.getElementById('voiceOrb').className = 'voice-orb';
+  document.getElementById("voiceOrb").className = "voice-orb";
 }
 
 function sendCmd() {
-  const input = document.getElementById('voiceInput');
+  const input = document.getElementById("voiceInput");
   const cmd = input.value.trim();
   if (!cmd) return;
-  addLog('YOU', cmd, null);
-  input.value = '';
+  addLog("YOU", cmd, null);
+  input.value = "";
   routeCmd(cmd);
 }
 
@@ -74,33 +78,50 @@ function routeCmd(cmd) {
   const binaryResult = tryBinaryPattern(cmd);
   if (binaryResult) {
     setPatternForChannel(binaryResult.channel, binaryResult.steps);
-    addLog('JARVIS', `Pattern set on ${binaryResult.channel}: ${binaryResult.steps.join('')} — open the SEQUENCER tab and hit PLAY PATTERN`, null);
+    addLog(
+      "JARVIS",
+      `Pattern set on ${binaryResult.channel}: ${binaryResult.steps.join(
+        ""
+      )} — open the SEQUENCER tab and hit PLAY PATTERN`,
+      null
+    );
     showToast(`${binaryResult.channel.toUpperCase()} pattern set`);
-    emitCode(`setPatternForChannel('${binaryResult.channel}', [${binaryResult.steps.join(',')}])`);
+    emitCode(
+      `setPatternForChannel('${
+        binaryResult.channel
+      }', [${binaryResult.steps.join(",")}])`
+    );
     return;
   }
 
   const path = classifyCommand(cmd);
-  const thinkingEl = document.createElement('div');
-  thinkingEl.className = 'log-entry';
-  thinkingEl.id = 'jarvis-thinking';
+  const thinkingEl = document.createElement("div");
+  thinkingEl.className = "log-entry";
+  thinkingEl.id = "jarvis-thinking";
   thinkingEl.innerHTML = `
     <div class="log-who" style="color:#CCFF00">JARVIS</div>
     <div class="log-text" style="color:#444;font-style:italic">thinking... [${path}]</div>
   `;
-  document.getElementById('voiceLog').appendChild(thinkingEl);
-  document.getElementById('voiceLog').scrollTop = 99999;
+  document.getElementById("voiceLog").appendChild(thinkingEl);
+  document.getElementById("voiceLog").scrollTop = 99999;
 
-  addLog('JARVIS', `[${path.toUpperCase()}] → ${path === 'functional' ? 'STE plugin path' : 'subjective/descriptor path'}`, null);
-  const runner = path === 'functional' ? processFunctionalCmd : processSubjectiveCmd;
+  addLog(
+    "JARVIS",
+    `[${path.toUpperCase()}] → ${
+      path === "functional" ? "STE plugin path" : "subjective/descriptor path"
+    }`,
+    null
+  );
+  const runner =
+    path === "functional" ? processFunctionalCmd : processSubjectiveCmd;
   // v0.8.9 undo: one LLM command = one undo step. The outer batch captures
   // a single pre-command snapshot. Inner executeCode batches nest harmlessly
   // (their startBatch sees depth>0 and skips pushing). Retries don't add
   // snapshots either, since pushUndo() inside the batch is a no-op.
-  if (typeof startBatch === 'function') startBatch();
+  if (typeof startBatch === "function") startBatch();
   runner(cmd).finally(() => {
-    document.getElementById('jarvis-thinking')?.remove();
-    if (typeof endBatch === 'function') endBatch();
+    document.getElementById("jarvis-thinking")?.remove();
+    if (typeof endBatch === "function") endBatch();
   });
 }
 
@@ -115,17 +136,19 @@ function tryBinaryPattern(cmd) {
   // Try: "channel: 1 0 1 0..." or "channel 1010..."
   let channel = null;
   let rest = lower;
-  const channelMatch = lower.match(/^(kick|snare|hihat|hi-hat|hat|clap|cl)\s*[:,\-]?\s*(.+)$/);
+  const channelMatch = lower.match(
+    /^(kick|snare|hihat|hi-hat|hat|clap|cl)\s*[:,\-]?\s*(.+)$/
+  );
   if (channelMatch) {
     const c = channelMatch[1];
-    channel = c === 'hi-hat' || c === 'hat' ? 'hihat' : c === 'cl' ? 'clap' : c;
+    channel = c === "hi-hat" || c === "hat" ? "hihat" : c === "cl" ? "clap" : c;
     rest = channelMatch[2];
   }
 
   // Strip everything but 0, 1, and whitespace
-  const cleaned = rest.replace(/[^01\s]/g, '').trim();
+  const cleaned = rest.replace(/[^01\s]/g, "").trim();
   // Collapse to a digit sequence
-  const digits = cleaned.replace(/\s+/g, '');
+  const digits = cleaned.replace(/\s+/g, "");
 
   // Must be exactly 16 binary digits
   if (digits.length !== 16) return null;
@@ -133,15 +156,19 @@ function tryBinaryPattern(cmd) {
 
   // If no explicit channel, use focused channel; if focus is 'all', no target
   if (!channel) {
-    if (focusMode === 'all') {
-      addLog('JARVIS', 'Pattern detected but no target — set focus to a channel first, or prefix with "kick:", "snare:", etc.', null);
+    if (focusMode === "all") {
+      addLog(
+        "JARVIS",
+        'Pattern detected but no target — set focus to a channel first, or prefix with "kick:", "snare:", etc.',
+        null
+      );
       return null;
     }
     channel = focusMode;
   }
   if (!TRACKS.includes(channel)) return null;
 
-  const steps = digits.split('').map(d => parseInt(d, 10));
+  const steps = digits.split("").map((d) => parseInt(d, 10));
   return { channel, steps };
 }
 
@@ -154,62 +181,136 @@ function tryBinaryPattern(cmd) {
 // COMMAND CLASSIFIER
 // ─────────────────────────────────────────────
 const FUNCTIONAL_KEYWORDS = [
-  'bpm','tempo','volume','vol','gain','mute','unmute','solo','unsolo',
-  'threshold','ratio','attack','release','knee','compressor','compression',
-  'reverb','decay','room','wet','dry','predelay',
-  'distortion','drive','saturation',
-  'eq','frequency','freq','highcut','lowcut','lowshelf','midgain','band',
-  'swing','velocity','pattern','noise',
-  'clear','reset',
+  "bpm",
+  "tempo",
+  "volume",
+  "vol",
+  "gain",
+  "mute",
+  "unmute",
+  "solo",
+  "unsolo",
+  "threshold",
+  "ratio",
+  "attack",
+  "release",
+  "knee",
+  "compressor",
+  "compression",
+  "reverb",
+  "decay",
+  "room",
+  "wet",
+  "dry",
+  "predelay",
+  "distortion",
+  "drive",
+  "saturation",
+  "eq",
+  "frequency",
+  "freq",
+  "highcut",
+  "lowcut",
+  "lowshelf",
+  "midgain",
+  "band",
+  "swing",
+  "velocity",
+  "pattern",
+  "noise",
+  "clear",
+  "reset",
 ];
 
 const SUBJECTIVE_KEYWORDS = [
-  'darker','brighter','warmer','cooler','colder',
-  'punchier','muddier','muddy','crispy','crispier',
-  'fatter','thinner','wider','tighter','looser',
-  'airy','boxy','harsh','smooth','aggressive',
-  'boomy','tinny','dull','sparkly','clean','dirty',
-  'wet','dry',
-  'heavier','lighter','fuller','emptier','thicker',
-  'more presence','less presence','more body','less body',
-  'lo-fi','lofi','vintage','modern','analog','digital',
+  "darker",
+  "brighter",
+  "warmer",
+  "cooler",
+  "colder",
+  "punchier",
+  "muddier",
+  "muddy",
+  "crispy",
+  "crispier",
+  "fatter",
+  "thinner",
+  "wider",
+  "tighter",
+  "looser",
+  "airy",
+  "boxy",
+  "harsh",
+  "smooth",
+  "aggressive",
+  "boomy",
+  "tinny",
+  "dull",
+  "sparkly",
+  "clean",
+  "dirty",
+  "wet",
+  "dry",
+  "heavier",
+  "lighter",
+  "fuller",
+  "emptier",
+  "thicker",
+  "more presence",
+  "less presence",
+  "more body",
+  "less body",
+  "lo-fi",
+  "lofi",
+  "vintage",
+  "modern",
+  "analog",
+  "digital",
 ];
 
 // 'wet' and 'dry' appear in both lists. Treat them as functional when
 // paired with a number ("set kick reverb wet to 25"), subjective otherwise
 // ("make it wet"). The check below filters subjective matches by removing
 // these ambiguous tokens, so the routing logic can disambiguate.
-const AMBIGUOUS_KEYWORDS = ['wet', 'dry'];
+const AMBIGUOUS_KEYWORDS = ["wet", "dry"];
 
 function classifyCommand(cmd) {
   const lower = cmd.toLowerCase().trim();
 
   const hasNumber = /\b\d+(\.\d+)?\b/.test(lower);
-  const hasExplicitSet = /\b(set|change|adjust|turn|move|make it)\b.*\b(to|at|by)\b/.test(lower);
+  const hasExplicitSet =
+    /\b(set|change|adjust|turn|move|make it)\b.*\b(to|at|by)\b/.test(lower);
 
-  const subjectiveMatches = SUBJECTIVE_KEYWORDS.filter(kw => lower.includes(kw));
-  const hasFunctional = FUNCTIONAL_KEYWORDS.some(kw => {
-    const re = new RegExp('\\b' + kw + '\\b', 'i');
+  const subjectiveMatches = SUBJECTIVE_KEYWORDS.filter((kw) =>
+    lower.includes(kw)
+  );
+  const hasFunctional = FUNCTIONAL_KEYWORDS.some((kw) => {
+    const re = new RegExp("\\b" + kw + "\\b", "i");
     return re.test(lower);
   });
 
   // Subjective triggers OTHER than 'wet'/'dry' — these are unambiguous
   // descriptor signals (punchier, darker, warmer, etc.).
-  const hasUnambiguousSubjective = subjectiveMatches.some(kw => !AMBIGUOUS_KEYWORDS.includes(kw));
+  const hasUnambiguousSubjective = subjectiveMatches.some(
+    (kw) => !AMBIGUOUS_KEYWORDS.includes(kw)
+  );
   const hasSubjective = subjectiveMatches.length > 0;
 
   // Fast-path decisions. The `!hasUnambiguousSubjective` checks ignore
   // wet/dry-only triggers so "set kick reverb wet to 25" routes functional
   // instead of incorrectly burning an LLM round trip on the subjective path.
-  if (hasNumber && hasFunctional && !hasUnambiguousSubjective) return 'functional';
-  if (hasUnambiguousSubjective && !hasNumber && !hasFunctional) return 'subjective';
-  if (hasExplicitSet && hasFunctional && !hasUnambiguousSubjective) return 'functional';
+  if (hasNumber && hasFunctional && !hasUnambiguousSubjective)
+    return "functional";
+  if (hasUnambiguousSubjective && !hasNumber && !hasFunctional)
+    return "subjective";
+  if (hasExplicitSet && hasFunctional && !hasUnambiguousSubjective)
+    return "functional";
 
   // Mixed / ambiguous → subjective (it now emits pluginSetParam too)
-  if (hasSubjective) return 'subjective';
-  if (hasFunctional) return 'functional';
+  if (hasSubjective) return "subjective";
+  if (hasFunctional) return "functional";
 
-  return 'subjective';
+  return "subjective";
 }
 
 // ─────────────────────────────────────────────
@@ -319,7 +420,7 @@ async function processFunctionalCmd(cmd) {
   const url = geminiUrl();
   if (!url) {
     if (!ensureApiKey()) {
-      addLog('JARVIS', 'No API key set. Click 🔑 KEY in the topbar.', null);
+      addLog("JARVIS", "No API key set. Click 🔑 KEY in the topbar.", null);
       return;
     }
   }
@@ -327,43 +428,65 @@ async function processFunctionalCmd(cmd) {
   const state = getProjectState();
   const memContext = pluginMemory.asPromptContext();
 
-  const initialUser = cmd + `\n\nCURRENT STATE (volumes/mutes only):\n${JSON.stringify({
-    bpm: state.bpm,
-    channels: Object.fromEntries(TRACKS.map(t => [t, { volume: state.channels[t].volume, mute: state.channels[t].mute }]))
-  })}` + memContext;
+  const initialUser =
+    cmd +
+    `\n\nCURRENT STATE (volumes/mutes only):\n${JSON.stringify({
+      bpm: state.bpm,
+      channels: Object.fromEntries(
+        TRACKS.map((t) => [
+          t,
+          { volume: state.channels[t].volume, mute: state.channels[t].mute },
+        ])
+      ),
+    })}` +
+    memContext;
 
-  let history = [{ role: 'user', content: initialUser }];
+  let history = [{ role: "user", content: initialUser }];
 
-  const trace = { cmd, attempts: [], startedAt: Date.now(), path: 'functional' };
+  const trace = {
+    cmd,
+    attempts: [],
+    startedAt: Date.now(),
+    path: "functional",
+  };
   lastSteTrace = trace;
 
   for (let attempt = 0; attempt <= STE_MAX_RETRIES; attempt++) {
-    const attemptRec = { n: attempt + 1, code: null, error: null, discovered: null, ok: false };
+    const attemptRec = {
+      n: attempt + 1,
+      code: null,
+      error: null,
+      discovered: null,
+      ok: false,
+    };
     trace.attempts.push(attemptRec);
 
     try {
-      const response = await fetch(
-        geminiUrl(),
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            system_instruction: { parts: [{ text: STE_SYSTEM_PROMPT }] },
-            contents: history.map(m => ({ role: m.role === 'model' ? 'model' : 'user', parts: [{ text: m.content }] })),
-            generationConfig: { maxOutputTokens: 500, temperature: 0.1 },
-          }),
-        }
-      );
+      const response = await fetch(geminiUrl(), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          system_instruction: { parts: [{ text: STE_SYSTEM_PROMPT }] },
+          contents: history.map((m) => ({
+            role: m.role === "model" ? "model" : "user",
+            parts: [{ text: m.content }],
+          })),
+          generationConfig: { maxOutputTokens: 500, temperature: 0.1 },
+        }),
+      });
       const data = await response.json();
       if (data.error) {
-        addLog('JARVIS', `API error: ${data.error.message}`, null);
-        attemptRec.error = 'API: ' + data.error.message;
+        addLog("JARVIS", `API error: ${data.error.message}`, null);
+        attemptRec.error = "API: " + data.error.message;
         renderSteTrace();
         return;
       }
 
       const rawCode = data.candidates[0].content.parts[0].text.trim();
-      const code = rawCode.replace(/^```[a-z]*\n?/i, '').replace(/\n?```$/i, '').trim();
+      const code = rawCode
+        .replace(/^```[a-z]*\n?/i, "")
+        .replace(/\n?```$/i, "")
+        .trim();
       attemptRec.code = code;
 
       emitCode(`// ── STE attempt ${attempt + 1}: "${cmd}" ──\n${code}`);
@@ -372,8 +495,12 @@ async function processFunctionalCmd(cmd) {
 
       if (result.ok) {
         attemptRec.ok = true;
-        const label = attempt > 0 ? ` (after ${attempt + 1} attempts)` : '';
-        addLog('JARVIS', `✓ Functional command executed${label}`, code.split('\n')[0]);
+        const label = attempt > 0 ? ` (after ${attempt + 1} attempts)` : "";
+        addLog(
+          "JARVIS",
+          `✓ Functional command executed${label}`,
+          code.split("\n")[0]
+        );
         renderSteTrace();
         return;
       }
@@ -386,27 +513,40 @@ async function processFunctionalCmd(cmd) {
         // In verbose mode, harvested.plugin gives us the plugin name.
         // In sparse mode there's no schema list, but the error still has the
         // [PluginName] prefix, so failure tracking still works.
-        const pluginName = harvested?.plugin || pluginMemory.extractPluginFromError(result.error);
+        const pluginName =
+          harvested?.plugin ||
+          pluginMemory.extractPluginFromError(result.error);
         if (pluginName) {
-          pluginMemory.recordFailure(pluginName, badParamMatch[1], 'not a valid parameter');
+          pluginMemory.recordFailure(
+            pluginName,
+            badParamMatch[1],
+            "not a valid parameter"
+          );
         }
       }
 
       if (attempt < STE_MAX_RETRIES) {
-        addLog('JARVIS', `Attempt ${attempt + 1} failed — retrying...`, result.error);
-        history.push({ role: 'model', content: code });
+        addLog(
+          "JARVIS",
+          `Attempt ${attempt + 1} failed — retrying...`,
+          result.error
+        );
+        history.push({ role: "model", content: code });
         const freshMem = pluginMemory.asPromptContext();
         history.push({
-          role: 'user',
-          content: `That code failed with error: ${result.error}\n\nThe error reveals the correct parameter names. Use them exactly.${freshMem}\nTry again.`
+          role: "user",
+          content: `That code failed with error: ${result.error}\n\nThe error reveals the correct parameter names. Use them exactly.${freshMem}\nTry again.`,
         });
       } else {
-        addLog('JARVIS', `Failed after ${STE_MAX_RETRIES + 1} attempts.`, result.error);
+        addLog(
+          "JARVIS",
+          `Failed after ${STE_MAX_RETRIES + 1} attempts.`,
+          result.error
+        );
       }
-
-    } catch(err) {
-      attemptRec.error = 'Request: ' + err.message;
-      addLog('JARVIS', `Request failed: ${err.message}`, null);
+    } catch (err) {
+      attemptRec.error = "Request: " + err.message;
+      addLog("JARVIS", `Request failed: ${err.message}`, null);
       renderSteTrace();
       return;
     }
@@ -418,10 +558,12 @@ async function processFunctionalCmd(cmd) {
 // SUBJECTIVE PATH — now also goes through pluginSetParam
 // ─────────────────────────────────────────────
 async function processSubjectiveCmd(cmd) {
+  if (USE_LOCAL_BACKEND) return processSubjectiveCmdBackend(cmd);
+
   const url = geminiUrl();
   if (!url) {
     if (!ensureApiKey()) {
-      addLog('JARVIS', 'No API key set. Click 🔑 KEY in the topbar.', null);
+      addLog("JARVIS", "No API key set. Click 🔑 KEY in the topbar.", null);
       return;
     }
   }
@@ -429,44 +571,63 @@ async function processSubjectiveCmd(cmd) {
   const state = getProjectState();
   const memContext = pluginMemory.asPromptContext();
 
-  let history = [{
-    role: 'user',
-    content: cmd + `\n\nCURRENT PROJECT STATE:\n${JSON.stringify(state, null, 2)}` + memContext
-  }];
+  let history = [
+    {
+      role: "user",
+      content:
+        cmd +
+        `\n\nCURRENT PROJECT STATE:\n${JSON.stringify(state, null, 2)}` +
+        memContext,
+    },
+  ];
 
-  const trace = { cmd, attempts: [], startedAt: Date.now(), path: 'subjective' };
+  const trace = {
+    cmd,
+    attempts: [],
+    startedAt: Date.now(),
+    path: "subjective",
+  };
   lastSteTrace = trace;
 
   for (let attempt = 0; attempt <= STE_MAX_RETRIES; attempt++) {
-    const attemptRec = { n: attempt + 1, code: null, error: null, discovered: null, ok: false };
+    const attemptRec = {
+      n: attempt + 1,
+      code: null,
+      error: null,
+      discovered: null,
+      ok: false,
+    };
     trace.attempts.push(attemptRec);
 
     try {
-      const response = await fetch(
-        geminiUrl(),
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            system_instruction: { parts: [{ text: JARVIS_SYSTEM_PROMPT }] },
-            contents: history.map(m => ({ role: m.role === 'model' ? 'model' : 'user', parts: [{ text: m.content }] })),
-            generationConfig: { maxOutputTokens: 1000, temperature: 0.2 },
-          }),
-        }
-      );
+      const response = await fetch(geminiUrl(), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          system_instruction: { parts: [{ text: JARVIS_SYSTEM_PROMPT }] },
+          contents: history.map((m) => ({
+            role: m.role === "model" ? "model" : "user",
+            parts: [{ text: m.content }],
+          })),
+          generationConfig: { maxOutputTokens: 1000, temperature: 0.2 },
+        }),
+      });
 
       const data = await response.json();
-      document.getElementById('jarvis-thinking')?.remove();
+      document.getElementById("jarvis-thinking")?.remove();
 
       if (data.error) {
-        addLog('JARVIS', `API error: ${data.error.message}`, null);
-        attemptRec.error = 'API: ' + data.error.message;
+        addLog("JARVIS", `API error: ${data.error.message}`, null);
+        attemptRec.error = "API: " + data.error.message;
         renderSteTrace();
         return;
       }
 
       const rawCode = data.candidates[0].content.parts[0].text.trim();
-      const code = rawCode.replace(/^```[a-z]*\n?/i, '').replace(/\n?```$/i, '').trim();
+      const code = rawCode
+        .replace(/^```[a-z]*\n?/i, "")
+        .replace(/\n?```$/i, "")
+        .trim();
       attemptRec.code = code;
 
       emitCode(`// ── "${cmd}" (attempt ${attempt + 1}) ──\n${code}`);
@@ -475,9 +636,13 @@ async function processSubjectiveCmd(cmd) {
 
       if (result.ok) {
         attemptRec.ok = true;
-        const preview = code.split('\n')[0] + (code.split('\n').length > 1 ? ` (+${code.split('\n').length - 1} more)` : '');
-        const label = attempt > 0 ? ` (after ${attempt + 1} attempts)` : '';
-        addLog('JARVIS', `Executing${label}`, preview);
+        const preview =
+          code.split("\n")[0] +
+          (code.split("\n").length > 1
+            ? ` (+${code.split("\n").length - 1} more)`
+            : "");
+        const label = attempt > 0 ? ` (after ${attempt + 1} attempts)` : "";
+        addLog("JARVIS", `Executing${label}`, preview);
         renderSteTrace();
         return;
       }
@@ -487,28 +652,138 @@ async function processSubjectiveCmd(cmd) {
       if (harvested) attemptRec.discovered = harvested;
       const badParamMatch = result.error.match(/Unknown parameter '([^']+)'/);
       if (badParamMatch) {
-        const pluginName = harvested?.plugin || pluginMemory.extractPluginFromError(result.error);
+        const pluginName =
+          harvested?.plugin ||
+          pluginMemory.extractPluginFromError(result.error);
         if (pluginName) {
-          pluginMemory.recordFailure(pluginName, badParamMatch[1], 'not a valid parameter');
+          pluginMemory.recordFailure(
+            pluginName,
+            badParamMatch[1],
+            "not a valid parameter"
+          );
         }
       }
 
       if (attempt < STE_MAX_RETRIES) {
-        addLog('JARVIS', `Attempt ${attempt + 1} failed — retrying...`, result.error);
-        history.push({ role: 'model', content: code });
+        addLog(
+          "JARVIS",
+          `Attempt ${attempt + 1} failed — retrying...`,
+          result.error
+        );
+        history.push({ role: "model", content: code });
         const freshMem = pluginMemory.asPromptContext();
         history.push({
-          role: 'user',
-          content: `That code failed with: ${result.error}\n\nUse the exact parameter names from the error.${freshMem}\nTry again.`
+          role: "user",
+          content: `That code failed with: ${result.error}\n\nUse the exact parameter names from the error.${freshMem}\nTry again.`,
         });
       } else {
-        addLog('JARVIS', `Execution failed after ${STE_MAX_RETRIES + 1} attempts.`, null);
+        addLog(
+          "JARVIS",
+          `Execution failed after ${STE_MAX_RETRIES + 1} attempts.`,
+          null
+        );
+      }
+    } catch (err) {
+      document.getElementById("jarvis-thinking")?.remove();
+      attemptRec.error = "Request: " + err.message;
+      addLog("JARVIS", `Request failed: ${err.message}`, null);
+      renderSteTrace();
+      return;
+    }
+  }
+  renderSteTrace();
+}
+
+// ─────────────────────────────────────────────
+// SUBJECTIVE PATH — backend route (USE_LOCAL_BACKEND = true)
+// POSTs to LOGIC_LM_URL; backend runs Tier1→Tier2→Tier3 internally.
+// On JS execution failure, retries with execution_error so backend can
+// issue a corrected Tier-3 response.
+// ─────────────────────────────────────────────
+async function processSubjectiveCmdBackend(cmd) {
+  const state = getProjectState();
+  const trace = {
+    cmd,
+    attempts: [],
+    startedAt: Date.now(),
+    path: "subjective-backend",
+  };
+  lastSteTrace = trace;
+
+  let previousCalls = null;
+  let executionError = null;
+
+  for (let attempt = 0; attempt < STE_MAX_RETRIES; attempt++) {
+    const attemptRec = { n: attempt + 1, code: null, error: null, ok: false };
+    trace.attempts.push(attemptRec);
+
+    try {
+      const body = { text: cmd, state, attempt };
+      if (executionError) {
+        body.execution_error = executionError;
+        body.previous_calls = previousCalls;
       }
 
-    } catch(err) {
-      document.getElementById('jarvis-thinking')?.remove();
-      attemptRec.error = 'Request: ' + err.message;
-      addLog('JARVIS', `Request failed: ${err.message}`, null);
+      const resp = await fetch(LOGIC_LM_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const data = await resp.json();
+      document.getElementById("jarvis-thinking")?.remove();
+
+      if (data.status === "failed") {
+        attemptRec.error = data.message || "no calls generated";
+        addLog(
+          "JARVIS",
+          `Backend: ${data.message || "no calls generated"}`,
+          null
+        );
+        renderSteTrace();
+        return;
+      }
+
+      const calls = data.calls || [];
+      const code = calls.join("\n");
+      attemptRec.code = code;
+
+      const tierLabel = data.tier ? ` [tier ${data.tier}]` : "";
+      emitCode(
+        `// ── "${cmd}"${tierLabel} (attempt ${attempt + 1}) ──\n${code}`
+      );
+
+      const result = executeCode(code);
+
+      if (result.ok) {
+        attemptRec.ok = true;
+        const preview =
+          calls[0] + (calls.length > 1 ? ` (+${calls.length - 1} more)` : "");
+        addLog("JARVIS", `Executing${tierLabel}`, preview);
+        renderSteTrace();
+        return;
+      }
+
+      attemptRec.error = result.error;
+      executionError = result.error;
+      previousCalls = calls;
+
+      if (attempt < STE_MAX_RETRIES - 1) {
+        addLog(
+          "JARVIS",
+          `Attempt ${attempt + 1} failed — retrying with backend...`,
+          result.error
+        );
+      } else {
+        addLog(
+          "JARVIS",
+          `Execution failed after ${STE_MAX_RETRIES} attempts.`,
+          null
+        );
+      }
+    } catch (err) {
+      document.getElementById("jarvis-thinking")?.remove();
+      attemptRec.error = "Request: " + err.message;
+      addLog("JARVIS", `Backend request failed: ${err.message}`, null);
       renderSteTrace();
       return;
     }
