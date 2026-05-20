@@ -369,12 +369,12 @@ RULES:
 - No explanation, no markdown, no backticks"""
 
 
-def call_gemini(system_prompt, user_message, state):
+def call_gemini(system_prompt, user_message, state, temperature=0.2, max_tokens=2048):
     full_prompt = system_prompt + f"\n\nCURRENT PROJECT STATE:\n{json.dumps(state, indent=2)}"
     payload = {
         "system_instruction": {"parts": [{"text": full_prompt}]},
         "contents": [{"role": "user", "parts": [{"text": user_message}]}],
-        "generationConfig": {"maxOutputTokens": 2048, "temperature": 0.2}
+        "generationConfig": {"maxOutputTokens": max_tokens, "temperature": temperature}
     }
     response = requests.post(GEMINI_URL, json=payload)
     data = response.json()
@@ -388,6 +388,78 @@ def call_gemini(system_prompt, user_message, state):
 def parse_calls(raw_text):
     lines = [l.strip() for l in raw_text.split('\n') if l.strip()]
     return [l for l in lines if l.startswith('pluginSetParam')]
+
+
+# ─── STE (functional) path ────────────────────────────────────────────────
+
+STE_SYSTEM_PROMPT = """You are Jarvis, an AI music production assistant.
+You control a drum machine through SIMULATED PLUGINS via a JavaScript API.
+Available channels: kick, snare, hihat, clap.
+
+PLUGIN API (use this for ALL effect/parameter changes):
+  pluginSetParam(channel, pluginType, paramName, value)
+
+Available plugin types per channel (use these strings for pluginType):
+  "reverb"     — a ValhallaRoom-style studio reverb
+  "compressor" — a FabFilter Pro-C-style dynamics compressor
+  "saturation" — a Decapitator-style analog saturation unit
+  "eq"         — an Ableton EQ Eight-style 8-band parametric EQ
+
+Utility functions (non-plugin):
+  setBpm(bpm)            // 40-300
+  setVol(channel, vol)   // 0-100
+  toggleMute(channel)
+  solo(channel)
+
+IMPORTANT: You do NOT know the exact parameter names for each plugin a priori.
+Guess reasonable names based on the named plugins (ValhallaRoom, FabFilter Pro-C,
+Decapitator, Ableton EQ Eight). If a call fails, the error message lists available
+parameters — use those exact names to correct.
+
+RULES:
+- Respond ONLY with valid JavaScript API calls, one per line.
+- No explanation, no markdown, no backticks, no comments.
+- Do NOT use setReverb, setCompressor, setDistortion, setEQ — use pluginSetParam.
+- If you cannot understand the command, respond with: log('I did not understand that command')"""
+
+_FUNCTIONAL_PREFIXES = (
+    'pluginSetParam(', 'setBpm(', 'setVol(', 'toggleMute(', 'solo(', 'log('
+)
+
+
+def parse_functional_calls(raw_text):
+    lines = [l.strip() for l in raw_text.split('\n') if l.strip()]
+    return [l for l in lines if any(l.startswith(p) for p in _FUNCTIONAL_PREFIXES)]
+
+
+def _build_plugin_memory_context(plugin_memory):
+    """Convert serialized pluginMemory.data into a prompt context string."""
+    if not plugin_memory:
+        return ''
+    lines = []
+    for plugin, m in plugin_memory.items():
+        known  = list(m.get('known',  {}).keys())
+        failed = list(m.get('failed', {}).keys())
+        hint   = m.get('schemaHint', [])
+        if not known and not failed and not hint:
+            continue
+        line = f'  {plugin}:'
+        if known:
+            line += f' known=[{", ".join(known)}]'
+        if hint:
+            extra = [p for p in hint if p not in m.get('known', {})]
+            if extra:
+                line += f' available=[{", ".join(extra)}]'
+        if failed:
+            line += f' DO_NOT_USE=[{", ".join(failed)}]'
+        lines.append(line)
+    if not lines:
+        return ''
+    return (
+        '\n\nPLUGIN MEMORY (from prior successful calls in this session):\n'
+        + '\n'.join(lines)
+        + '\nUse these exact names — they are confirmed to work.'
+    )
 
 
 # ─── Routes ───────────────────────────────────────────────────────────────
@@ -457,6 +529,63 @@ Output only the corrected pluginSetParam calls. One per line. No explanation."""
         return jsonify({'status': 'failed', 'calls': [], 'attempt': attempt + 1, 'message': str(e)})
 
 
+@app.route('/functional', methods=['POST'])
+def handle_functional():
+    data            = request.json
+    text            = data.get('text', '')
+    state           = data.get('state', {})
+    attempt         = data.get('attempt', 0)
+    execution_error = data.get('execution_error')
+    previous_calls  = data.get('previous_calls')
+    plugin_memory   = data.get('plugin_memory', {})
+
+    MAX_RETRIES = 3
+    if attempt >= MAX_RETRIES:
+        return jsonify({'status': 'failed', 'calls': [], 'attempt': attempt,
+                        'message': f'Max retries ({MAX_RETRIES}) exceeded.'})
+
+    mem_context = _build_plugin_memory_context(plugin_memory)
+    state_summary = {
+        'bpm': state.get('bpm'),
+        'channels': {
+            ch: {
+                'volume': state.get('channels', {}).get(ch, {}).get('volume'),
+                'mute':   state.get('channels', {}).get(ch, {}).get('mute'),
+            }
+            for ch in CHANNELS
+        },
+    }
+
+    try:
+        if execution_error and previous_calls:
+            user_message = (
+                f'These JavaScript calls failed to execute. Fix them.\n\n'
+                f'ORIGINAL COMMAND: "{text}"\n\n'
+                f'CALLS THAT FAILED:\n{chr(10).join(previous_calls)}\n\n'
+                f'EXECUTION ERROR:\n{execution_error}\n\n'
+                f'Use the exact parameter names revealed by the error.{mem_context}\n'
+                f'Output only the corrected JavaScript API calls. One per line. No explanation.'
+            )
+        else:
+            user_message = (
+                text
+                + f'\n\nCURRENT STATE (volumes/mutes only):\n{json.dumps(state_summary)}'
+                + mem_context
+            )
+
+        raw   = call_gemini(STE_SYSTEM_PROMPT, user_message, {}, temperature=0.1, max_tokens=500)
+        calls = parse_functional_calls(raw)
+
+        if not calls:
+            return jsonify({'status': 'failed', 'calls': [], 'attempt': attempt + 1,
+                            'message': 'No valid API calls generated.'})
+
+        return jsonify({'status': 'ok', 'calls': calls, 'attempt': attempt + 1, 'tier': 'ste'})
+
+    except Exception as e:
+        return jsonify({'status': 'failed', 'calls': [], 'attempt': attempt + 1, 'message': str(e)})
+
+
 @app.route('/command-baseline', methods=['POST'])
 def handle_baseline():
     data  = request.json
@@ -476,9 +605,10 @@ def health():
 
 
 if __name__ == '__main__':
-    print("Jarvis Logic-LM backend — Tier 1 (Prolog) + Tier 2 (LLM→Prolog) + Tier 3 (Gemini fallback)")
+    print("Jarvis Logic-LM backend — Tier 1 (Prolog) + Tier 2 (LLM→Prolog) + Tier 3 (Gemini fallback) + STE (functional)")
     print("Endpoints:")
     print("  POST http://localhost:5000/command")
+    print("  POST http://localhost:5000/functional")
     print("  POST http://localhost:5000/command-baseline")
     print("  GET  http://localhost:5000/health")
     app.run(port=5000, debug=True, threaded=False)
