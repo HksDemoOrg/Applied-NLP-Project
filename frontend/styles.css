@@ -505,6 +505,9 @@
   .tier-detail { margin-top: 4px; font-size: 10px; line-height: 1.6; }
   .tc-note { color: #555; font-style: italic; }
   .tc-errline { color: var(--red); }
+  .tc-apierr { margin: 3px 0; padding: 5px 8px; border-left: 2px solid var(--red); background: rgba(255,68,68,0.07); border-radius: 2px; }
+  .tc-apierr-head { color: var(--red); font-weight: 600; letter-spacing: 1px; font-size: 9px; }
+  .tc-apierr-msg { color: #b88; font-size: 9px; margin-top: 2px; line-height: 1.4; }
   .tc-meta { color: #888; margin: 2px 0; }
   .tc-atom { color: var(--lime); background: rgba(204,255,0,0.08); padding: 0 5px; border-radius: 3px; letter-spacing: 1px; }
   .tc-sub { color: #555; font-size: 8px; letter-spacing: 2px; text-transform: uppercase; margin: 6px 0 2px; }

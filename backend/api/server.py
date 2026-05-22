@@ -23,6 +23,20 @@ if not GEMINI_API_KEY:
 
 GEMINI_MODEL = os.environ.get('GEMINI_MODEL', 'gemini-3.5-flash')
 GEMINI_URL = f'https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent?key={GEMINI_API_KEY}'
+GEMINI_TIMEOUT = float(os.environ.get('GEMINI_TIMEOUT', 30))
+
+
+class GeminiError(Exception):
+    """Gemini call failure with a classified `kind` so the UI can show what
+    went wrong (timeout / quota / rate_limit / network / unavailable / api)."""
+    def __init__(self, message, kind='api'):
+        super().__init__(message)
+        self.kind = kind
+
+
+def _error_kind(e):
+    return getattr(e, 'kind', 'error')
+
 
 app = Flask(__name__)
 CORS(app)
@@ -386,18 +400,43 @@ def _validate_rules(lines):
     return valid, rejected
 
 
+# ─── Scripted demo example (rejected-rule beat) ─────────────────────────────
+# Gemini in the wild almost never proposes out-of-vocab rules — the Tier 2
+# prompt lists the valid pairs and says "use only these" — so an organic rule
+# rejection can't be relied on for a live demo. This designated trigger returns
+# a *scripted* proposal (mixing valid rules with out-of-vocab ones) instead of
+# calling Gemini. The rejection itself is still produced by the real
+# _validate_rules below — the veto is genuine; only the proposal is canned.
+DEMO_REJECT_TRIGGER = 'glitchy'
+DEMO_REJECT_PROPOSAL = ('glitchy', [
+    'rule(glitchy, eq, highCut, decrease, 5000).',       # valid
+    'rule(glitchy, compressor, ratio, increase, 4).',    # valid
+    'rule(glitchy, channel, velocity, decrease, 0.1).',  # valid
+    'rule(glitchy, bitcrush, depth, increase, 8).',      # rejected: no such effect/param
+    'rule(glitchy, distortion, grit, increase, 6).',     # rejected: no such effect/param
+    'rule(glitchy, stutter, rate, set_absolute, 16).',   # rejected: no such effect/param
+])
+
+
 def _generate_tier2_rules(text):
     """Ask Gemini to coin a descriptor atom and write rule/5 facts for it.
     Returns (atom_str, [valid_rule_dicts], [rejected_rule_dicts]).
-    On failure returns (None, [], [])."""
-    raw = call_gemini(TIER2_SYSTEM_PROMPT, text, {})
-    lines = [l.strip() for l in raw.strip().split('\n') if l.strip()]
-    if not lines:
-        return None, [], []
-    atom = lines[0].rstrip('.')
+    On failure returns (None, [], []).
+
+    Demo seam: DEMO_REJECT_TRIGGER returns a scripted proposal so the
+    rejected-rule path reliably fires; validation/rejection stays real."""
+    if DEMO_REJECT_TRIGGER in text.lower():
+        atom, rule_lines = DEMO_REJECT_PROPOSAL
+    else:
+        raw = call_gemini(TIER2_SYSTEM_PROMPT, text, {})
+        lines = [l.strip() for l in raw.strip().split('\n') if l.strip()]
+        if not lines:
+            return None, [], []
+        atom = lines[0].rstrip('.')
+        rule_lines = lines[1:]
     if not re.match(r'^[a-z][a-z0-9_]*$', atom):
         return None, [], []
-    valid, rejected = _validate_rules(lines[1:])
+    valid, rejected = _validate_rules(rule_lines)
     return atom, valid, rejected
 
 
@@ -514,11 +553,36 @@ def call_gemini(system_prompt, user_message, state):
         "contents": [{"role": "user", "parts": [{"text": user_message}]}],
         "generationConfig": {"maxOutputTokens": 2048, "temperature": 0.2}
     }
-    response = requests.post(GEMINI_URL, json=payload)
-    data = response.json()
+    try:
+        response = requests.post(GEMINI_URL, json=payload, timeout=GEMINI_TIMEOUT)
+    except requests.exceptions.Timeout:
+        raise GeminiError(f'Gemini API did not respond within {GEMINI_TIMEOUT:g}s', kind='timeout')
+    except requests.exceptions.RequestException as e:
+        raise GeminiError(f'Could not reach Gemini API: {e}', kind='network')
+
+    try:
+        data = response.json()
+    except ValueError:
+        raise GeminiError(f'Gemini API returned non-JSON (HTTP {response.status_code})', kind='api')
+
     if 'error' in data:
-        raise Exception(data['error']['message'])
-    raw = data['candidates'][0]['content']['parts'][0]['text'].strip()
+        err = data['error']
+        msg = err.get('message', 'unknown error')
+        status = err.get('status', '')
+        code = err.get('code', response.status_code)
+        if code == 429 or status == 'RESOURCE_EXHAUSTED':
+            # Free-tier per-minute cap and depleted-credits both report 429.
+            kind = 'rate_limit' if 'per minute' in msg.lower() or 'retry' in msg.lower() else 'quota'
+        elif code in (500, 503):
+            kind = 'unavailable'
+        else:
+            kind = 'api'
+        raise GeminiError(msg, kind=kind)
+
+    try:
+        raw = data['candidates'][0]['content']['parts'][0]['text'].strip()
+    except (KeyError, IndexError):
+        raise GeminiError('Gemini API returned no content', kind='api')
     raw = raw.replace('```javascript', '').replace('```js', '').replace('```', '').strip()
     return raw
 
@@ -570,7 +634,7 @@ def handle_command():
                 trace.append(_tier(1, 'empty', detail))
             except Exception as e:
                 app.logger.warning(f'Prolog solver failed ({descriptor}): {e}')
-                trace.append(_tier(1, 'error', {'descriptor': descriptor, 'error': str(e)}))
+                trace.append(_tier(1, 'error', {'descriptor': descriptor, 'error': str(e), 'error_kind': 'prolog'}))
         else:
             trace.append(_tier(1, 'miss', {'matched_descriptor': None}))
             lower = text.lower().replace('hi-hat', 'hihat')
@@ -584,7 +648,7 @@ def handle_command():
                 trace.append(_tier(2, 'empty', detail))
             except Exception as e:
                 app.logger.warning(f'Tier 2 failed: {e}')
-                trace.append(_tier(2, 'error', {'error': str(e)}))
+                trace.append(_tier(2, 'error', {'error': str(e), 'error_kind': _error_kind(e)}))
     else:
         trace.append(_tier(1, 'skipped', {'reason': 'execution-error retry'}))
         trace.append(_tier(2, 'skipped', {'reason': 'execution-error retry'}))
@@ -592,7 +656,7 @@ def handle_command():
     # Tier 3 — Gemini fallback
     MAX_RETRIES = 3
     if attempt >= MAX_RETRIES:
-        trace.append(_tier(3, 'error', {'error': f'Max retries ({MAX_RETRIES}) exceeded'}))
+        trace.append(_tier(3, 'error', {'error': f'Max retries ({MAX_RETRIES}) exceeded', 'error_kind': 'retry'}))
         return jsonify({'status': 'failed', 'calls': [], 'attempt': attempt,
                         'message': f'Max retries ({MAX_RETRIES}) exceeded.', 'trace': trace})
 
@@ -626,7 +690,7 @@ Output only the corrected pluginSetParam calls. One per line. No explanation."""
                         'tier': 3, 'trace': trace})
 
     except Exception as e:
-        trace.append(_tier(3, 'error', {'prompt_kind': prompt_kind, 'error': str(e)}))
+        trace.append(_tier(3, 'error', {'prompt_kind': prompt_kind, 'error': str(e), 'error_kind': _error_kind(e)}))
         return jsonify({'status': 'failed', 'calls': [], 'attempt': attempt + 1,
                         'message': str(e), 'trace': trace})
 

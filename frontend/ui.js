@@ -102,11 +102,30 @@ function renderTierChange(c) {
     </div>`;
 }
 
+// Explicit error display — names the failure (API timeout/quota/rate-limit/etc.)
+// so a failed cascade reads clearly instead of as a generic "error".
+const TIER_ERROR_LABEL = {
+  timeout:     '⚠ API TIMEOUT',
+  quota:       '⚠ API QUOTA EXCEEDED',
+  rate_limit:  '⚠ API RATE LIMITED',
+  network:     '⚠ API UNREACHABLE',
+  unavailable: '⚠ API UNAVAILABLE',
+  api:         '⚠ API ERROR',
+  prolog:      '⚠ PROLOG ERROR',
+  retry:       '⚠ MAX RETRIES',
+};
+
+function renderTierError(d) {
+  const head = TIER_ERROR_LABEL[d.error_kind] || '⚠ ERROR';
+  const msg = d.error ? `<div class="tc-apierr-msg">${escapeHtml(d.error)}</div>` : '';
+  return `<div class="tc-apierr"><span class="tc-apierr-head">${head}</span>${msg}</div>`;
+}
+
 function renderTierDetail(step) {
   const d = step.detail || {};
   if (step.status === 'skipped') return `<div class="tc-note">${escapeHtml(d.reason || 'skipped')}</div>`;
   if (step.status === 'miss')    return `<div class="tc-note">no known descriptor matched the command</div>`;
-  if (step.status === 'error')   return `<div class="tc-errline">${escapeHtml(d.error || 'error')}</div>`;
+  if (step.status === 'error')   return renderTierError(d);
   if (step.status === 'empty')   return `<div class="tc-note">tier produced no changes</div>`;
 
   let html = '';
