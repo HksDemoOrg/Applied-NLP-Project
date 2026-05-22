@@ -68,6 +68,96 @@ function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
 
+// ─────────────────────────────────────────────
+// Tier cascade tree — renders the backend's Tier 1→2→3 decision trace.
+// The backend attaches one cascade per attempt (see processSubjectiveCmdBackend
+// in llm.js); this draws which tiers were tried, each verdict, and — for solved
+// tiers — the coined atom / accepted+rejected rules / from→to changes.
+// ─────────────────────────────────────────────
+const TIER_VERDICT = {
+  solved:  { sym: '✓', text: 'SOLVED',    cls: 'solved' },
+  miss:    { sym: '✗', text: 'NO MATCH',  cls: 'miss' },
+  empty:   { sym: '∅', text: 'NO OUTPUT', cls: 'empty' },
+  error:   { sym: '✗', text: 'ERROR',     cls: 'error' },
+  skipped: { sym: '–', text: 'SKIPPED',   cls: 'skipped' },
+};
+
+function tcArrow(dir) {
+  if (dir === 'increase') return '<span class="tc-up">▲</span>';
+  if (dir === 'decrease') return '<span class="tc-down">▼</span>';
+  if (dir === 'set')      return '<span class="tc-set">→</span>';
+  return '';
+}
+
+function renderTierChange(c) {
+  if (c.raw) return `<div class="tc-change">${escapeHtml(c.raw)}</div>`;
+  const hasFrom = c.from !== undefined && c.from !== null;
+  const fromTo = hasFrom
+    ? `<span class="tc-from">${escapeHtml(String(c.from))}</span> → <span class="tc-to">${escapeHtml(String(c.to))}</span>`
+    : `<span class="tc-to">${escapeHtml(String(c.to))}</span>`;
+  return `<div class="tc-change">
+      <span class="tc-chan">${escapeHtml(c.channel)}</span>
+      <span class="tc-pp">${escapeHtml(c.effect)}·${escapeHtml(c.param)}</span>
+      ${fromTo} ${tcArrow(c.direction)}
+    </div>`;
+}
+
+function renderTierDetail(step) {
+  const d = step.detail || {};
+  if (step.status === 'skipped') return `<div class="tc-note">${escapeHtml(d.reason || 'skipped')}</div>`;
+  if (step.status === 'miss')    return `<div class="tc-note">no known descriptor matched the command</div>`;
+  if (step.status === 'error')   return `<div class="tc-errline">${escapeHtml(d.error || 'error')}</div>`;
+  if (step.status === 'empty')   return `<div class="tc-note">tier produced no changes</div>`;
+
+  let html = '';
+  if (step.tier === 1 && d.descriptor) {
+    html += `<div class="tc-meta">descriptor <span class="tc-atom">${escapeHtml(d.descriptor)}</span></div>`;
+  }
+  if (step.tier === 2 && d.coined_atom) {
+    html += `<div class="tc-meta">LLM coined <span class="tc-atom">${escapeHtml(d.coined_atom)}</span></div>`;
+    if (d.rules && d.rules.length) {
+      html += `<div class="tc-sub">rules accepted</div>`;
+      html += d.rules.map(r =>
+        `<div class="tc-rule ok">${escapeHtml(r.effect)} ${escapeHtml(r.param)} <span class="tc-dir">${escapeHtml(r.direction)} ${escapeHtml(String(r.delta))}</span></div>`
+      ).join('');
+    }
+    if (d.rejected && d.rejected.length) {
+      html += `<div class="tc-sub">rules rejected</div>`;
+      html += d.rejected.map(r => {
+        const label = r.effect ? `${escapeHtml(r.effect)} ${escapeHtml(r.param || '')}` : escapeHtml(r.line || '');
+        return `<div class="tc-rule bad">${label} <span class="tc-why">${escapeHtml(r.why || '')}</span></div>`;
+      }).join('');
+    }
+  }
+  if (step.tier === 3 && d.prompt_kind) {
+    html += `<div class="tc-meta">prompt <span class="tc-atom">${escapeHtml(d.prompt_kind)}</span></div>`;
+  }
+  if (d.queries && d.queries.length) {
+    html += `<div class="tc-query">${d.queries.map(escapeHtml).join('<br>')}</div>`;
+  }
+  if (d.changes && d.changes.length) {
+    html += `<div class="tc-sub">resulting changes</div>`;
+    html += d.changes.map(renderTierChange).join('');
+  }
+  return html;
+}
+
+function renderTierCascade(trace) {
+  if (!trace || !trace.length) return '';
+  const steps = trace.map(step => {
+    const v = TIER_VERDICT[step.status] || { sym: '?', text: String(step.status).toUpperCase(), cls: '' };
+    return `<div class="tier-step t-${v.cls}">
+        <div class="tier-node">
+          <span class="tier-num">TIER ${step.tier}</span>
+          <span class="tier-label-txt">${escapeHtml(step.label)}</span>
+          <span class="tier-verdict">${v.sym} ${v.text}</span>
+        </div>
+        <div class="tier-detail">${renderTierDetail(step)}</div>
+      </div>`;
+  }).join('');
+  return `<div class="tier-cascade">${steps}</div>`;
+}
+
 function renderSteTrace() {
   const area = document.getElementById('traceArea');
   if (!area) return;
@@ -94,6 +184,7 @@ function renderSteTrace() {
     if (a.code) html += `<div class="trace-code">${escapeHtml(a.code)}</div>`;
     if (a.error) html += `<div class="trace-err">→ ${escapeHtml(a.error)}</div>`;
     if (a.discovered) html += `<div class="trace-discovered">◆ learned [${escapeHtml(a.discovered.plugin)}] params: ${escapeHtml(a.discovered.params.join(', '))}</div>`;
+    if (a.tierTrace) html += renderTierCascade(a.tierTrace);
     html += `</div>`;
     parts.push(html);
   });

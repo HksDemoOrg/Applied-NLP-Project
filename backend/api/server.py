@@ -4,9 +4,16 @@ import requests
 import json
 import os
 import re
+import sys
 import threading
 from pyswip import Prolog as PrologEngine
 from dotenv import load_dotenv
+
+# Windows consoles default to cp1252, which can't encode the → / ✓ glyphs in
+# startup log lines. Force UTF-8 so prints don't crash the server on boot.
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8")
 
 load_dotenv()  # reads .env file in the same folder as this script
 
@@ -14,7 +21,8 @@ GEMINI_API_KEY = os.environ.get('GEMINI_API_KEY')
 if not GEMINI_API_KEY:
     raise RuntimeError("GEMINI_API_KEY not found. Add it to your .env file.")
 
-GEMINI_URL = f'https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key={GEMINI_API_KEY}'
+GEMINI_MODEL = os.environ.get('GEMINI_MODEL', 'gemini-3.5-flash')
+GEMINI_URL = f'https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent?key={GEMINI_API_KEY}'
 
 app = Flask(__name__)
 CORS(app)
@@ -143,10 +151,69 @@ def _parse_mod(mod_str):
     return m.group(1), m.group(2), m.group(3), float(m.group(4))
 
 
+# ─── Trace parsing helpers (structured data for the cascade visualization) ──
+
+_PLUGIN_CALL_RE = re.compile(
+    r"(pluginSetParam|setVelocity|setVol|setSwing|setBpm)\(([^)]*)\)"
+)
+
+def _direction(frm, to):
+    """Human-readable direction of a value change."""
+    if frm is None:
+        return 'set'
+    if to > frm:
+        return 'increase'
+    if to < frm:
+        return 'decrease'
+    return 'unchanged'
+
+
+def _parse_plugin_call(call_str):
+    """Parse a JS API call string into a structured change for the trace.
+    Handles pluginSetParam(ch, type, param, val) and the utility setX(...) forms."""
+    m = _PLUGIN_CALL_RE.match(call_str.strip())
+    if not m:
+        return {'raw': call_str}
+    fn = m.group(1)
+    args = [a.strip().strip("'\"") for a in m.group(2).split(',')]
+    if fn == 'pluginSetParam' and len(args) == 4:
+        return {'channel': args[0], 'effect': args[1], 'param': args[2],
+                'to': _to_num(args[3]), 'call': call_str}
+    if fn == 'setBpm' and len(args) == 1:
+        return {'channel': 'global', 'effect': 'global', 'param': 'bpm',
+                'to': _to_num(args[0]), 'call': call_str}
+    if len(args) == 2:  # setVelocity / setVol / setSwing
+        param = {'setVelocity': 'velocity', 'setVol': 'volume', 'setSwing': 'swing'}.get(fn, fn)
+        return {'channel': args[0], 'effect': 'channel', 'param': param,
+                'to': _to_num(args[1]), 'call': call_str}
+    return {'raw': call_str}
+
+
+def _to_num(s):
+    try:
+        f = float(s)
+        return int(f) if f.is_integer() else f
+    except (ValueError, TypeError):
+        return s
+
+
+def _round(v, n=3):
+    """Round floats for display; leave ints/others untouched."""
+    if isinstance(v, float):
+        r = round(v, n)
+        return int(r) if r.is_integer() else r
+    return v
+
+
 def run_prolog_solver(descriptor, channels, state):
-    """Assert current state, query apply_rules, return list of JS API call strings."""
+    """Assert current state, query apply_rules, return (calls, detail).
+    `detail` carries the Prolog goals queried and the parsed from→to changes
+    for the cascade visualization."""
     calls = []
+    changes = []
+    queries = []
     bpm_emitted = False
+    state_vals = {}
 
     with _prolog_lock:
         try:
@@ -156,14 +223,18 @@ def run_prolog_solver(descriptor, channels, state):
                         value = float(STATE_READERS[(effect, param)](state, ch))
                     except Exception:
                         value = 0.0
+                    state_vals[(ch, effect, param)] = value
                     _prolog.assertz(f'current_state({ch}, {effect}, {param}, {value})')
                 # bpm is global but apply_rules binds to the queried channel,
                 # so assert it under each channel name
                 bpm_val = float(state.get('bpm', 120))
+                state_vals[(ch, 'global', 'bpm')] = bpm_val
                 _prolog.assertz(f'current_state({ch}, global, bpm, {bpm_val})')
 
             for ch in channels:
-                results = list(_prolog.query(f'apply_rules({descriptor}, {ch}, _, Mods)'))
+                goal = f'apply_rules({descriptor}, {ch}, _, Mods)'
+                queries.append(goal)
+                results = list(_prolog.query(goal))
                 if not results:
                     continue
                 for mod_str in results[0]['Mods']:
@@ -172,22 +243,34 @@ def run_prolog_solver(descriptor, channels, state):
                         continue
                     ch_out, effect, param, new_val = parsed
                     key = (effect, param)
+                    frm = state_vals.get((ch_out, effect, param))
 
                     if key in PROLOG_TO_PLUGIN:
                         plugin_type, api_param, transform = PROLOG_TO_PLUGIN[key]
                         api_val = transform(new_val) if transform else round(new_val, 4)
-                        calls.append(f"pluginSetParam('{ch_out}', '{plugin_type}', '{api_param}', {api_val})")
+                        call = f"pluginSetParam('{ch_out}', '{plugin_type}', '{api_param}', {api_val})"
                     elif key in NON_PLUGIN_EFFECTS:
                         if key == ('global', 'bpm'):
                             if bpm_emitted:
                                 continue
                             bpm_emitted = True
-                        calls.append(NON_PLUGIN_EFFECTS[key](ch_out, new_val))
+                        call = NON_PLUGIN_EFFECTS[key](ch_out, new_val)
+                    else:
+                        continue
+
+                    calls.append(call)
+                    changes.append({
+                        'channel': ch_out, 'effect': effect, 'param': param,
+                        'from': _round(frm), 'to': _round(new_val),
+                        'direction': _direction(frm, new_val), 'call': call,
+                    })
 
         finally:
             list(_prolog.query('retractall(current_state(_,_,_,_))'))
 
-    return calls
+    detail = {'descriptor': descriptor, 'channels': channels,
+              'queries': queries, 'changes': changes}
+    return calls, detail
 
 
 # ─── Tier 2 — LLM-generated temporary Prolog rules ───────────────────────
@@ -260,46 +343,85 @@ _RULE_RE = re.compile(
 )
 
 
+_RULE_PARTS_RE = re.compile(
+    r'^rule\(\s*([^,]+?)\s*,\s*([^,]+?)\s*,\s*([^,]+?)\s*,\s*([^,]+?)\s*,\s*([^)]+?)\s*\)\.?$'
+)
+_VALID_DIRECTIONS = ('increase', 'decrease', 'set_absolute')
+
+
 def _validate_rules(lines):
-    """Keep only syntactically valid rule/5 lines with whitelisted (effect, param) pairs."""
-    valid = []
-    for line in lines:
-        m = _RULE_RE.match(line.strip())
+    """Parse candidate rule/5 lines into structured rules, splitting valid from
+    rejected. Each valid rule carries a re-built canonical `line` (so we never
+    assert raw LLM text into Prolog). Rejected rules carry a `why`.
+    Returns (valid: [dict], rejected: [dict])."""
+    valid, rejected = [], []
+    for raw in lines:
+        line = raw.strip()
+        m = _RULE_PARTS_RE.match(line)
         if not m:
+            rejected.append({'line': line, 'why': 'not a well-formed rule/5 fact'})
             continue
-        effect, param = m.group(1), m.group(2)
-        if (effect, param) in VALID_EFFECT_PARAMS:
-            valid.append(line.strip())
-    return valid
+        descriptor, effect, param, direction, delta = (g.strip() for g in m.groups())
+        if not re.match(r'^[a-z][a-z0-9_]*$', descriptor):
+            rejected.append({'line': line, 'why': f'unsafe descriptor atom "{descriptor}"'})
+            continue
+        if (effect, param) not in VALID_EFFECT_PARAMS:
+            rejected.append({'line': line, 'effect': effect, 'param': param,
+                             'why': f'({effect}, {param}) is not a valid effect/param pair'})
+            continue
+        if direction not in _VALID_DIRECTIONS:
+            rejected.append({'line': line, 'effect': effect, 'param': param,
+                             'why': f'invalid direction "{direction}"'})
+            continue
+        delta_num = _to_num(delta)
+        if not isinstance(delta_num, (int, float)):
+            rejected.append({'line': line, 'effect': effect, 'param': param,
+                             'why': f'delta "{delta}" is not numeric'})
+            continue
+        valid.append({
+            'descriptor': descriptor, 'effect': effect, 'param': param,
+            'direction': direction, 'delta': delta_num,
+            'line': f'rule({descriptor}, {effect}, {param}, {direction}, {delta_num})',
+        })
+    return valid, rejected
 
 
 def _generate_tier2_rules(text):
     """Ask Gemini to coin a descriptor atom and write rule/5 facts for it.
-    Returns (atom_str, [validated_rule_lines]) or (None, [])."""
+    Returns (atom_str, [valid_rule_dicts], [rejected_rule_dicts]).
+    On failure returns (None, [], [])."""
     raw = call_gemini(TIER2_SYSTEM_PROMPT, text, {})
     lines = [l.strip() for l in raw.strip().split('\n') if l.strip()]
     if not lines:
-        return None, []
+        return None, [], []
     atom = lines[0].rstrip('.')
     if not re.match(r'^[a-z][a-z0-9_]*$', atom):
-        return None, []
-    rule_lines = _validate_rules(lines[1:])
-    return atom, rule_lines
+        return None, [], []
+    valid, rejected = _validate_rules(lines[1:])
+    return atom, valid, rejected
 
 
 def run_tier2(text, channels, state):
-    """Generate LLM Prolog rules, run solver, return JS API call strings."""
-    atom, rule_lines = _generate_tier2_rules(text)
-    if not atom or not rule_lines:
-        return []
+    """Generate LLM Prolog rules, run solver, return (calls, detail).
+    `detail` carries the coined atom, the accepted/rejected rules, the Prolog
+    goals queried, and the parsed from→to changes for the visualization."""
+    atom, valid_rules, rejected_rules = _generate_tier2_rules(text)
+    detail = {'coined_atom': atom, 'channels': channels,
+              'rules': valid_rules, 'rejected': rejected_rules,
+              'queries': [], 'changes': []}
+    if not atom or not valid_rules:
+        return [], detail
 
     calls = []
+    changes = []
+    queries = []
     bpm_emitted = False
+    state_vals = {}
 
     with _prolog_lock:
         try:
-            for rule_line in rule_lines:
-                _prolog.assertz(rule_line.rstrip('.'))
+            for rule in valid_rules:
+                _prolog.assertz(rule['line'])
 
             for ch in channels:
                 for effect, param in ALL_EFFECTS_PARAMS:
@@ -307,12 +429,16 @@ def run_tier2(text, channels, state):
                         value = float(STATE_READERS[(effect, param)](state, ch))
                     except Exception:
                         value = 0.0
+                    state_vals[(ch, effect, param)] = value
                     _prolog.assertz(f'current_state({ch}, {effect}, {param}, {value})')
                 bpm_val = float(state.get('bpm', 120))
+                state_vals[(ch, 'global', 'bpm')] = bpm_val
                 _prolog.assertz(f'current_state({ch}, global, bpm, {bpm_val})')
 
             for ch in channels:
-                results = list(_prolog.query(f'apply_rules({atom}, {ch}, _, Mods)'))
+                goal = f'apply_rules({atom}, {ch}, _, Mods)'
+                queries.append(goal)
+                results = list(_prolog.query(goal))
                 if not results:
                     continue
                 for mod_str in results[0]['Mods']:
@@ -321,17 +447,27 @@ def run_tier2(text, channels, state):
                         continue
                     ch_out, effect, param, new_val = parsed
                     key = (effect, param)
+                    frm = state_vals.get((ch_out, effect, param))
 
                     if key in PROLOG_TO_PLUGIN:
                         plugin_type, api_param, transform = PROLOG_TO_PLUGIN[key]
                         api_val = transform(new_val) if transform else round(new_val, 4)
-                        calls.append(f"pluginSetParam('{ch_out}', '{plugin_type}', '{api_param}', {api_val})")
+                        call = f"pluginSetParam('{ch_out}', '{plugin_type}', '{api_param}', {api_val})"
                     elif key in NON_PLUGIN_EFFECTS:
                         if key == ('global', 'bpm'):
                             if bpm_emitted:
                                 continue
                             bpm_emitted = True
-                        calls.append(NON_PLUGIN_EFFECTS[key](ch_out, new_val))
+                        call = NON_PLUGIN_EFFECTS[key](ch_out, new_val)
+                    else:
+                        continue
+
+                    calls.append(call)
+                    changes.append({
+                        'channel': ch_out, 'effect': effect, 'param': param,
+                        'from': _round(frm), 'to': _round(new_val),
+                        'direction': _direction(frm, new_val), 'call': call,
+                    })
 
         finally:
             try:
@@ -340,7 +476,9 @@ def run_tier2(text, channels, state):
                 pass
             list(_prolog.query('retractall(current_state(_,_,_,_))'))
 
-    return calls
+    detail['queries'] = queries
+    detail['changes'] = changes
+    return calls, detail
 
 
 # ─── Gemini fallback ───────────────────────────────────────────────────────
@@ -390,6 +528,20 @@ def parse_calls(raw_text):
     return [l for l in lines if l.startswith('pluginSetParam')]
 
 
+# ─── Cascade trace assembly ─────────────────────────────────────────────────
+# Each /command call records which tiers were attempted and each one's verdict,
+# so the frontend can draw the Tier 1→2→3 decision tree. status is one of:
+#   matched/solved · miss · empty · error · skipped
+_TIER_LABELS = {
+    1: 'Known descriptor → Prolog',
+    2: 'LLM coins atom → Prolog',
+    3: 'Gemini fallback',
+}
+
+def _tier(n, status, detail):
+    return {'tier': n, 'label': _TIER_LABELS[n], 'status': status, 'detail': detail or {}}
+
+
 # ─── Routes ───────────────────────────────────────────────────────────────
 
 @app.route('/command', methods=['POST'])
@@ -401,6 +553,8 @@ def handle_command():
     execution_error = data.get('execution_error')
     previous_calls  = data.get('previous_calls')
 
+    trace = []
+
     # Tier 1 — permanent Prolog rules (known descriptors)
     # Tier 2 — LLM-generated temporary Prolog rules (unknown descriptors)
     # Only on first attempt; execution-error retries go straight to Tier 3
@@ -408,29 +562,43 @@ def handle_command():
         descriptor, channels = extract_descriptor(text)
         if descriptor:
             try:
-                calls = run_prolog_solver(descriptor, channels, state)
+                calls, detail = run_prolog_solver(descriptor, channels, state)
                 if calls:
-                    return jsonify({'status': 'ok', 'calls': calls, 'attempt': 1, 'tier': 1})
+                    trace.append(_tier(1, 'solved', detail))
+                    return jsonify({'status': 'ok', 'calls': calls, 'attempt': 1,
+                                    'tier': 1, 'trace': trace})
+                trace.append(_tier(1, 'empty', detail))
             except Exception as e:
                 app.logger.warning(f'Prolog solver failed ({descriptor}): {e}')
+                trace.append(_tier(1, 'error', {'descriptor': descriptor, 'error': str(e)}))
         else:
+            trace.append(_tier(1, 'miss', {'matched_descriptor': None}))
             lower = text.lower().replace('hi-hat', 'hihat')
             channels = [ch for ch in CHANNELS if ch in lower] or CHANNELS
             try:
-                calls = run_tier2(text, channels, state)
+                calls, detail = run_tier2(text, channels, state)
                 if calls:
-                    return jsonify({'status': 'ok', 'calls': calls, 'attempt': 1, 'tier': 2})
+                    trace.append(_tier(2, 'solved', detail))
+                    return jsonify({'status': 'ok', 'calls': calls, 'attempt': 1,
+                                    'tier': 2, 'trace': trace})
+                trace.append(_tier(2, 'empty', detail))
             except Exception as e:
                 app.logger.warning(f'Tier 2 failed: {e}')
+                trace.append(_tier(2, 'error', {'error': str(e)}))
+    else:
+        trace.append(_tier(1, 'skipped', {'reason': 'execution-error retry'}))
+        trace.append(_tier(2, 'skipped', {'reason': 'execution-error retry'}))
 
     # Tier 3 — Gemini fallback
     MAX_RETRIES = 3
     if attempt >= MAX_RETRIES:
+        trace.append(_tier(3, 'error', {'error': f'Max retries ({MAX_RETRIES}) exceeded'}))
         return jsonify({'status': 'failed', 'calls': [], 'attempt': attempt,
-                        'message': f'Max retries ({MAX_RETRIES}) exceeded.'})
+                        'message': f'Max retries ({MAX_RETRIES}) exceeded.', 'trace': trace})
 
+    prompt_kind = 'retry' if (execution_error and previous_calls) else 'fresh'
     try:
-        if execution_error and previous_calls:
+        if prompt_kind == 'retry':
             retry_prompt = f"""These JavaScript calls failed to execute. Fix them.
 
 ORIGINAL COMMAND: "{text}"
@@ -448,13 +616,19 @@ Output only the corrected pluginSetParam calls. One per line. No explanation."""
 
         calls = parse_calls(raw)
         if not calls:
+            trace.append(_tier(3, 'empty', {'prompt_kind': prompt_kind, 'changes': []}))
             return jsonify({'status': 'failed', 'calls': [], 'attempt': attempt + 1,
-                            'message': 'No valid pluginSetParam calls generated.'})
+                            'message': 'No valid pluginSetParam calls generated.', 'trace': trace})
 
-        return jsonify({'status': 'ok', 'calls': calls, 'attempt': attempt + 1, 'tier': 3})
+        changes = [_parse_plugin_call(c) for c in calls]
+        trace.append(_tier(3, 'solved', {'prompt_kind': prompt_kind, 'changes': changes}))
+        return jsonify({'status': 'ok', 'calls': calls, 'attempt': attempt + 1,
+                        'tier': 3, 'trace': trace})
 
     except Exception as e:
-        return jsonify({'status': 'failed', 'calls': [], 'attempt': attempt + 1, 'message': str(e)})
+        trace.append(_tier(3, 'error', {'prompt_kind': prompt_kind, 'error': str(e)}))
+        return jsonify({'status': 'failed', 'calls': [], 'attempt': attempt + 1,
+                        'message': str(e), 'trace': trace})
 
 
 @app.route('/command-baseline', methods=['POST'])

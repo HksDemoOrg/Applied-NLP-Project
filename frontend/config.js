@@ -4,7 +4,7 @@
 // (clears on tab close; never committed to source)
 // ─────────────────────────────────────────────
 
-const GEMINI_MODEL = 'gemini-2.5-flash-lite';
+const GEMINI_MODEL = 'gemini-2.5-flash';
 
 function geminiUrl() {
   const key = sessionStorage.getItem('GEMINI_API_KEY');

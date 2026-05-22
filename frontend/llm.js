@@ -732,6 +732,9 @@ async function processSubjectiveCmdBackend(cmd) {
       const data = await resp.json();
       document.getElementById("jarvis-thinking")?.remove();
 
+      // Per-attempt tier cascade (Tier 1→2→3 decision tree) for the trace panel
+      attemptRec.tierTrace = data.trace || null;
+
       if (data.status === "failed") {
         attemptRec.error = data.message || "no calls generated";
         addLog(
