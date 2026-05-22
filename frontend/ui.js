@@ -189,7 +189,10 @@ function renderSteTrace() {
     parts.push(html);
   });
   area.innerHTML = parts.join('');
-  area.scrollTop = area.scrollHeight;
+  // Anchor to the top so the Tier 1→2→3 decision reads top-down (the cascade
+  // is taller than the panel; scrolling to the bottom would hide the branch
+  // that was taken). Each render shows only the latest command's trace.
+  area.scrollTop = 0;
 }
 
 // Re-renders the trace if the mode badge changes — called from setDiscoveryMode in config.js
