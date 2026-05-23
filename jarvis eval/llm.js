@@ -1,0 +1,393 @@
+// ─────────────────────────────────────────────
+// llm.js — command classifier + LLM routing (STE + subjective paths)
+// ─────────────────────────────────────────────
+
+// ─────────────────────────────────────────────
+// VOICE CONTROL
+// ─────────────────────────────────────────────
+function toggleVoice() {
+  voiceEnabled ? disableVoice() : enableVoice();
+}
+
+function enableVoice() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) {
+    addLog('JARVIS', 'Voice needs Chrome. Use the text input.', null);
+    return;
+  }
+  speechRec = new SR();
+  speechRec.continuous = true;
+  speechRec.interimResults = false;
+  speechRec.onresult = e => {
+    const t = e.results[e.results.length-1][0].transcript.trim();
+    addLog('YOU', t, null);
+    routeCmd(t);
+  };
+  speechRec.onerror = e => {
+    if (e.error === 'no-speech' || e.error === 'aborted') return;
+    addLog('JARVIS', `Voice error: ${e.error}`, null);
+  };
+  speechRec.start();
+  voiceEnabled = true;
+  document.getElementById('voiceOrb').className = 'voice-orb listening';
+  addLog('JARVIS', 'Listening. Try: "record kick", "stop", "play", "mute snare", "louder", "clear"', null);
+}
+
+function disableVoice() {
+  if (speechRec) speechRec.stop();
+  voiceEnabled = false;
+  document.getElementById('voiceOrb').className = 'voice-orb';
+}
+
+function sendCmd() {
+  const input = document.getElementById('voiceInput');
+  const cmd = input.value.trim();
+  if (!cmd) return;
+  addLog('YOU', cmd, null);
+  input.value = '';
+  routeCmd(cmd);
+}
+
+function routeCmd(cmd) {
+  const path = classifyCommand(cmd);
+  const thinkingEl = document.createElement('div');
+  thinkingEl.className = 'log-entry';
+  thinkingEl.id = 'jarvis-thinking';
+  thinkingEl.innerHTML = `
+    <div class="log-who" style="color:#CCFF00">JARVIS</div>
+    <div class="log-text" style="color:#444;font-style:italic">thinking... [${path}]</div>
+  `;
+  document.getElementById('voiceLog').appendChild(thinkingEl);
+  document.getElementById('voiceLog').scrollTop = 99999;
+
+  addLog('JARVIS', `[${path.toUpperCase()}] → ${path === 'functional' ? 'STE plugin path' : 'subjective/descriptor path'}`, null);
+  const runner = path === 'functional' ? processFunctionalCmd : processSubjectiveCmd;
+  runner(cmd).finally(() => document.getElementById('jarvis-thinking')?.remove());
+}
+
+// ─────────────────────────────────────────────
+// COMMAND CLASSIFIER
+// ─────────────────────────────────────────────
+const FUNCTIONAL_KEYWORDS = [
+  'bpm','tempo','volume','vol','gain','mute','unmute','solo','unsolo',
+  'threshold','ratio','attack','release','knee','compressor','compression',
+  'reverb','decay','room','wet','dry','predelay',
+  'distortion','drive','saturation',
+  'eq','frequency','freq','highcut','lowcut','lowshelf','midgain','band',
+  'swing','velocity','pattern','noise',
+  'clear','reset',
+];
+
+const SUBJECTIVE_KEYWORDS = [
+  'darker','brighter','warmer','cooler','colder',
+  'punchier','muddier','muddy','crispy','crispier',
+  'fatter','thinner','wider','tighter','looser',
+  'airy','boxy','harsh','smooth','aggressive',
+  'boomy','tinny','dull','sparkly','clean','dirty',
+  'wet','dry',
+  'heavier','lighter','fuller','emptier','thicker',
+  'more presence','less presence','more body','less body',
+  'lo-fi','lofi','vintage','modern','analog','digital',
+];
+
+function classifyCommand(cmd) {
+  const lower = cmd.toLowerCase().trim();
+
+  const hasNumber = /\b\d+(\.\d+)?\b/.test(lower);
+  const hasExplicitSet = /\b(set|change|adjust|turn|move|make it)\b.*\b(to|at|by)\b/.test(lower);
+  const hasSubjective = SUBJECTIVE_KEYWORDS.some(kw => lower.includes(kw));
+  const hasFunctional = FUNCTIONAL_KEYWORDS.some(kw => {
+    const re = new RegExp('\\b' + kw + '\\b', 'i');
+    return re.test(lower);
+  });
+
+  // Fast-path decisions
+  if (hasNumber && hasFunctional && !hasSubjective) return 'functional';
+  if (hasSubjective && !hasNumber && !hasFunctional) return 'subjective';
+  if (hasExplicitSet && hasFunctional && !hasSubjective) return 'functional';
+
+  // Mixed / ambiguous → subjective (it now emits pluginSetParam too)
+  if (hasSubjective) return 'subjective';
+  if (hasFunctional) return 'functional';
+
+  return 'subjective';
+}
+
+// ─────────────────────────────────────────────
+// PROMPTS
+// ─────────────────────────────────────────────
+const STE_SYSTEM_PROMPT = `You are Jarvis, an AI music production assistant.
+You control a drum machine through SIMULATED PLUGINS via a JavaScript API.
+Available channels: kick, snare, hihat, clap.
+
+PLUGIN API (use this for ALL effect/parameter changes):
+  pluginSetParam(channel, pluginType, paramName, value)
+  pluginGetParams(channel, pluginType)
+
+Available plugin types per channel (use these strings for pluginType):
+  "reverb"     — a ValhallaRoom-style studio reverb
+  "compressor" — a FabFilter Pro-C-style dynamics compressor
+  "saturation" — a Decapitator-style analog saturation unit
+  "eq"         — an Ableton EQ Eight-style 8-band parametric EQ
+
+Utility functions (non-plugin):
+  setBpm(bpm)            // 40-300
+  setVol(channel, vol)   // 0-100
+  toggleMute(channel)
+  solo(channel)
+
+IMPORTANT: You do NOT know the exact parameter names for each plugin a priori.
+You must GUESS reasonable parameter names based on real-world knowledge of the named plugins
+(ValhallaRoom, FabFilter Pro-C, Decapitator, Ableton EQ Eight).
+If a call fails, the error message will list the available parameters — use that to correct.
+
+RULES:
+- Respond ONLY with valid JavaScript API calls, one per line.
+- No explanation, no markdown, no backticks, no comments in your response.
+- Do NOT use setReverb, setCompressor, setDistortion, setEQ — use pluginSetParam.
+- If you cannot understand the command, respond with: log('I did not understand that command')`;
+
+const JARVIS_SYSTEM_PROMPT = `You are Jarvis, an AI music production assistant.
+You control a drum machine via a JavaScript API. Channels: kick, snare, hihat, clap.
+
+PRIMARY API — use pluginSetParam for ALL effect changes:
+  pluginSetParam(channel, pluginType, paramName, value)
+
+Plugin types and the real plugins they simulate (parameter names follow each plugin's conventions):
+  "reverb"     → ValhallaRoom         (params like Mix, DecayTime, Size, PreDelay, HiCut, Dampening)
+  "compressor" → FabFilter Pro-C      (params like Threshold, Ratio, Attack, Release, Knee, Style)
+  "saturation" → Decapitator          (params like Drive, Style, Tone, LowCut, HighCut, Punish, Mix)
+  "eq"         → Ableton EQ Eight     (params like Band{1-8}_Frequency, Band{N}_Gain, Band{N}_Q, Band{N}_Type, Band{N}_On)
+
+UTILITY API (non-plugin):
+  setBpm(bpm)                // 40-300
+  setVol(channel, vol)       // 0-100
+  toggleMute(channel)
+  solo(channel)
+  setVelocity(channel, v)    // 0-1
+  setSwing(channel, a)       // 0-1
+  setPattern(channel, [16 zeros/ones])
+  adjustVol(channel, delta)  // use 'all' as channel to affect everything
+  clearAll()
+
+TRANSLATING SUBJECTIVE DESCRIPTORS:
+  Translate each descriptor into 1-4 pluginSetParam calls that achieve the sound.
+  Examples of the *mapping style* (NOT the exact parameter names — guess from the plugin conventions above):
+    "darker"   → lower an EQ high band's gain AND/OR lower the HiCut of the saturation
+    "warmer"   → add moderate saturation Drive, slight low-shelf boost
+    "punchier" → faster compressor Attack, higher Ratio
+    "wetter"   → raise reverb Mix
+    "lo-fi"    → add saturation, roll off high EQ, add a touch of reverb
+  Apply to ALL channels if no channel specified. Prefer small, musical values.
+
+RULES:
+- Output ONLY valid JavaScript API calls, one per line.
+- No markdown, no backticks, no commentary.
+- If the command is ambiguous, respond: log('I did not understand that command')`;
+
+// ─────────────────────────────────────────────
+// STE PATH (functional commands → plugin API with retry + memory)
+// ─────────────────────────────────────────────
+const STE_MAX_RETRIES = 3;
+let lastSteTrace = null;
+
+async function processFunctionalCmd(cmd) {
+  const url = geminiUrl();
+  if (!url) {
+    if (!ensureApiKey()) {
+      addLog('JARVIS', 'No API key set. Click 🔑 KEY in the topbar.', null);
+      return;
+    }
+  }
+
+  const state = getProjectState();
+  const memContext = pluginMemory.asPromptContext();
+
+  const initialUser = cmd + `\n\nCURRENT STATE (volumes/mutes only):\n${JSON.stringify({
+    bpm: state.bpm,
+    channels: Object.fromEntries(TRACKS.map(t => [t, { volume: state.channels[t].volume, mute: state.channels[t].mute }]))
+  })}` + memContext;
+
+  let history = [{ role: 'user', content: initialUser }];
+
+  const trace = { cmd, attempts: [], startedAt: Date.now(), path: 'functional' };
+  lastSteTrace = trace;
+
+  for (let attempt = 0; attempt <= STE_MAX_RETRIES; attempt++) {
+    const attemptRec = { n: attempt + 1, code: null, error: null, discovered: null, ok: false };
+    trace.attempts.push(attemptRec);
+
+    try {
+      const response = await fetch(
+        geminiUrl(),
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            system_instruction: { parts: [{ text: STE_SYSTEM_PROMPT }] },
+            contents: history.map(m => ({ role: m.role === 'model' ? 'model' : 'user', parts: [{ text: m.content }] })),
+            generationConfig: { maxOutputTokens: 500, temperature: 0.1 },
+          }),
+        }
+      );
+      const data = await response.json();
+      if (data.error) {
+        addLog('JARVIS', `API error: ${data.error.message}`, null);
+        attemptRec.error = 'API: ' + data.error.message;
+        renderSteTrace();
+        return;
+      }
+
+      const rawCode = data.candidates[0].content.parts[0].text.trim();
+      const code = rawCode.replace(/^```[a-z]*\n?/i, '').replace(/\n?```$/i, '').trim();
+      attemptRec.code = code;
+
+      emitCode(`// ── STE attempt ${attempt + 1}: "${cmd}" ──\n${code}`);
+
+      const result = executeCode(code);
+
+      if (result.ok) {
+        attemptRec.ok = true;
+        const label = attempt > 0 ? ` (after ${attempt + 1} attempts)` : '';
+        addLog('JARVIS', `✓ Functional command executed${label}`, code.split('\n')[0]);
+        renderSteTrace();
+        return;
+      }
+
+      attemptRec.error = result.error;
+      const harvested = pluginMemory.harvestSchemaFromError(result.error);
+      if (harvested) attemptRec.discovered = harvested;
+      const badParamMatch = result.error.match(/Unknown parameter '([^']+)'/);
+      if (badParamMatch) {
+        // In verbose mode, harvested.plugin gives us the plugin name.
+        // In sparse mode there's no schema list, but the error still has the
+        // [PluginName] prefix, so failure tracking still works.
+        const pluginName = harvested?.plugin || pluginMemory.extractPluginFromError(result.error);
+        if (pluginName) {
+          pluginMemory.recordFailure(pluginName, badParamMatch[1], 'not a valid parameter');
+        }
+      }
+
+      if (attempt < STE_MAX_RETRIES) {
+        addLog('JARVIS', `Attempt ${attempt + 1} failed — retrying...`, result.error);
+        history.push({ role: 'model', content: code });
+        const freshMem = pluginMemory.asPromptContext();
+        history.push({
+          role: 'user',
+          content: `That code failed with error: ${result.error}\n\nThe error reveals the correct parameter names. Use them exactly.${freshMem}\nTry again.`
+        });
+      } else {
+        addLog('JARVIS', `Failed after ${STE_MAX_RETRIES + 1} attempts.`, result.error);
+      }
+
+    } catch(err) {
+      attemptRec.error = 'Request: ' + err.message;
+      addLog('JARVIS', `Request failed: ${err.message}`, null);
+      renderSteTrace();
+      return;
+    }
+  }
+  renderSteTrace();
+}
+
+// ─────────────────────────────────────────────
+// SUBJECTIVE PATH — now also goes through pluginSetParam
+// ─────────────────────────────────────────────
+async function processSubjectiveCmd(cmd) {
+  const url = geminiUrl();
+  if (!url) {
+    if (!ensureApiKey()) {
+      addLog('JARVIS', 'No API key set. Click 🔑 KEY in the topbar.', null);
+      return;
+    }
+  }
+
+  const state = getProjectState();
+  const memContext = pluginMemory.asPromptContext();
+
+  let history = [{
+    role: 'user',
+    content: cmd + `\n\nCURRENT PROJECT STATE:\n${JSON.stringify(state, null, 2)}` + memContext
+  }];
+
+  const trace = { cmd, attempts: [], startedAt: Date.now(), path: 'subjective' };
+  lastSteTrace = trace;
+
+  for (let attempt = 0; attempt <= STE_MAX_RETRIES; attempt++) {
+    const attemptRec = { n: attempt + 1, code: null, error: null, discovered: null, ok: false };
+    trace.attempts.push(attemptRec);
+
+    try {
+      const response = await fetch(
+        geminiUrl(),
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            system_instruction: { parts: [{ text: JARVIS_SYSTEM_PROMPT }] },
+            contents: history.map(m => ({ role: m.role === 'model' ? 'model' : 'user', parts: [{ text: m.content }] })),
+            generationConfig: { maxOutputTokens: 1000, temperature: 0.2 },
+          }),
+        }
+      );
+
+      const data = await response.json();
+      document.getElementById('jarvis-thinking')?.remove();
+
+      if (data.error) {
+        addLog('JARVIS', `API error: ${data.error.message}`, null);
+        attemptRec.error = 'API: ' + data.error.message;
+        renderSteTrace();
+        return;
+      }
+
+      const rawCode = data.candidates[0].content.parts[0].text.trim();
+      const code = rawCode.replace(/^```[a-z]*\n?/i, '').replace(/\n?```$/i, '').trim();
+      attemptRec.code = code;
+
+      emitCode(`// ── "${cmd}" (attempt ${attempt + 1}) ──\n${code}`);
+
+      const result = executeCode(code);
+
+      if (result.ok) {
+        attemptRec.ok = true;
+        const preview = code.split('\n')[0] + (code.split('\n').length > 1 ? ` (+${code.split('\n').length - 1} more)` : '');
+        const label = attempt > 0 ? ` (after ${attempt + 1} attempts)` : '';
+        addLog('JARVIS', `Executing${label}`, preview);
+        renderSteTrace();
+        return;
+      }
+
+      attemptRec.error = result.error;
+      const harvested = pluginMemory.harvestSchemaFromError(result.error);
+      if (harvested) attemptRec.discovered = harvested;
+      const badParamMatch = result.error.match(/Unknown parameter '([^']+)'/);
+      if (badParamMatch) {
+        const pluginName = harvested?.plugin || pluginMemory.extractPluginFromError(result.error);
+        if (pluginName) {
+          pluginMemory.recordFailure(pluginName, badParamMatch[1], 'not a valid parameter');
+        }
+      }
+
+      if (attempt < STE_MAX_RETRIES) {
+        addLog('JARVIS', `Attempt ${attempt + 1} failed — retrying...`, result.error);
+        history.push({ role: 'model', content: code });
+        const freshMem = pluginMemory.asPromptContext();
+        history.push({
+          role: 'user',
+          content: `That code failed with: ${result.error}\n\nUse the exact parameter names from the error.${freshMem}\nTry again.`
+        });
+      } else {
+        addLog('JARVIS', `Execution failed after ${STE_MAX_RETRIES + 1} attempts.`, null);
+      }
+
+    } catch(err) {
+      document.getElementById('jarvis-thinking')?.remove();
+      attemptRec.error = 'Request: ' + err.message;
+      addLog('JARVIS', `Request failed: ${err.message}`, null);
+      renderSteTrace();
+      return;
+    }
+  }
+  renderSteTrace();
+}

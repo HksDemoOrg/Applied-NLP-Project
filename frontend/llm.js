@@ -417,6 +417,8 @@ const STE_MAX_RETRIES = 3;
 let lastSteTrace = null;
 
 async function processFunctionalCmd(cmd) {
+  if (USE_LOCAL_BACKEND) return processFunctionalCmdBackend(cmd);
+
   const url = geminiUrl();
   if (!url) {
     if (!ensureApiKey()) {
@@ -547,6 +549,95 @@ async function processFunctionalCmd(cmd) {
     } catch (err) {
       attemptRec.error = "Request: " + err.message;
       addLog("JARVIS", `Request failed: ${err.message}`, null);
+      renderSteTrace();
+      return;
+    }
+  }
+  renderSteTrace();
+}
+
+// ─────────────────────────────────────────────
+// FUNCTIONAL PATH — backend route (USE_LOCAL_BACKEND = true)
+// POSTs to FUNCTIONAL_URL with serialized pluginMemory so the backend
+// can embed discovered parameter names in its retry prompts.
+// On JS execution failure, updates local pluginMemory then retries with
+// execution_error + previous_calls so backend can issue a corrected response.
+// ─────────────────────────────────────────────
+async function processFunctionalCmdBackend(cmd) {
+  const state = getProjectState();
+  const trace = {
+    cmd,
+    attempts: [],
+    startedAt: Date.now(),
+    path: "functional-backend",
+  };
+  lastSteTrace = trace;
+
+  let executionError = null;
+  let previousCalls = null;
+
+  for (let attempt = 0; attempt < STE_MAX_RETRIES; attempt++) {
+    const attemptRec = { n: attempt + 1, code: null, error: null, ok: false };
+    trace.attempts.push(attemptRec);
+
+    try {
+      const body = { text: cmd, state, attempt, plugin_memory: pluginMemory.data };
+      if (executionError) {
+        body.execution_error = executionError;
+        body.previous_calls = previousCalls;
+      }
+
+      const resp = await fetch(FUNCTIONAL_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const data = await resp.json();
+      document.getElementById("jarvis-thinking")?.remove();
+
+      if (data.status === "failed") {
+        attemptRec.error = data.message || "no calls generated";
+        addLog("JARVIS", `Backend: ${data.message || "no calls generated"}`, null);
+        renderSteTrace();
+        return;
+      }
+
+      const calls = data.calls || [];
+      const code = calls.join("\n");
+      attemptRec.code = code;
+
+      emitCode(`// ── STE [backend] "${cmd}" (attempt ${attempt + 1}) ──\n${code}`);
+
+      const result = executeCode(code);
+
+      if (result.ok) {
+        attemptRec.ok = true;
+        const label = attempt > 0 ? ` (after ${attempt + 1} attempts)` : "";
+        addLog("JARVIS", `✓ Functional command executed${label}`, calls[0]);
+        renderSteTrace();
+        return;
+      }
+
+      attemptRec.error = result.error;
+      // Keep local pluginMemory in sync so subsequent requests carry fresh data
+      pluginMemory.harvestSchemaFromError(result.error);
+      const badParamMatch = result.error.match(/Unknown parameter '([^']+)'/);
+      if (badParamMatch) {
+        const pluginName = pluginMemory.extractPluginFromError(result.error);
+        if (pluginName) pluginMemory.recordFailure(pluginName, badParamMatch[1], "not a valid parameter");
+      }
+      executionError = result.error;
+      previousCalls = calls;
+
+      if (attempt < STE_MAX_RETRIES - 1) {
+        addLog("JARVIS", `Attempt ${attempt + 1} failed — retrying with backend...`, result.error);
+      } else {
+        addLog("JARVIS", `Failed after ${STE_MAX_RETRIES} attempts.`, null);
+      }
+    } catch (err) {
+      document.getElementById("jarvis-thinking")?.remove();
+      attemptRec.error = "Request: " + err.message;
+      addLog("JARVIS", `Backend request failed: ${err.message}`, null);
       renderSteTrace();
       return;
     }
