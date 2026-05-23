@@ -12,8 +12,10 @@ const path = require('path');
 function loadJsonl(filepath) {
   const lines = fs.readFileSync(filepath, 'utf8').split('\n').filter(Boolean);
   const meta = JSON.parse(lines[0]);
-  const summary = JSON.parse(lines[lines.length - 1]);
+  const last = JSON.parse(lines[lines.length - 1]);
   const results = lines.slice(1, -1).map(l => JSON.parse(l));
+  // run_path.js writes summary.aggregate; run_eval.js writes summary.overall
+  const summary = { ...last, overall: last.overall ?? last.aggregate };
   return { meta, summary, results };
 }
 
@@ -39,35 +41,35 @@ function main() {
   console.log('\n─── HEADLINE TABLE ───\n');
   const header = ['Condition'.padEnd(28), 'Disc.'.padEnd(8), 'Mem'.padEnd(5),
                   'Succ%'.padStart(7), 'AvgAtt'.padStart(8),
-                  'Jacc'.padStart(7), 'ExactSig%'.padStart(11),
-                  'ValExact'.padStart(10), 'ValDir'.padStart(8)];
+                  'Jacc'.padStart(7), 'ExactSig%'.padStart(11)];
   console.log(header.join(' '));
   console.log('-'.repeat(header.join(' ').length));
 
   for (const c of conds) {
     const m = c.meta;
     const s = c.summary.overall;
-    const condLabel = c.meta.condition === 'baseline'
-      ? 'LLM-only baseline'
-      : `STE`;
+    // run_path.js uses meta.path; run_eval.js uses meta.condition
+    const isBaseline = m.condition === 'baseline' || m.path === 'func-baseline';
+    const condLabel  = isBaseline ? 'LLM-only baseline' : 'STE';
     const row = [
       pad(condLabel, 28),
       pad(m.discovery || '—', 8),
-      pad(m.memory || '—', 5),
+      pad(m.memory    || '—', 5),
       padR(fmt(s.successRate * 100, 1), 7),
       padR(fmt(s.avgAttempts, 2), 8),
       padR(fmt(s.avgSigJaccard, 3), 7),
       padR(fmt(s.sigExactRate * 100, 1), 11),
-      padR(fmt(s.avgValueExact, 3), 10),
-      padR(fmt(s.avgValueDir, 3), 8),
     ];
     console.log(row.join(' '));
   }
 
   // Per-position attempts curves (for STE conditions, ignore baseline which is always 1)
   console.log('\n─── ATTEMPTS BY POSITION WITHIN SESSION ───\n');
-  console.log('         ' + conds.map(c => pad(path.basename(c.meta.condition === 'baseline' ? 'baseline' :
-    `${c.meta.discovery[0]}-mem${c.meta.memory}`, 12)).padStart(12)).join(' '));
+  console.log('         ' + conds.map(c => {
+    const isBaseline = c.meta.condition === 'baseline' || c.meta.path === 'func-baseline';
+    const label = isBaseline ? 'baseline' : `${(c.meta.discovery||'v')[0]}-mem${c.meta.memory||'?'}`;
+    return pad(label, 12).padStart(12);
+  }).join(' '));
 
   // Find max position across all conditions
   const maxPos = Math.max(...conds.flatMap(c => c.summary.byPosition.map(p => p.position)));
@@ -82,10 +84,13 @@ function main() {
 
   // Key comparisons
   console.log('\n─── KEY COMPARISONS ───\n');
-  const find = (cond, disc, mem) => conds.find(c =>
-    c.meta.condition === cond &&
-    (c.meta.discovery === disc || disc === '—') &&
-    (c.meta.memory === mem || mem === '—'));
+  const find = (cond, disc, mem) => conds.find(c => {
+    const isBaseline = c.meta.condition === 'baseline' || c.meta.path === 'func-baseline';
+    const condMatch  = cond === 'baseline' ? isBaseline : !isBaseline;
+    const discMatch  = disc === '—' || c.meta.discovery === disc;
+    const memMatch   = mem  === '—' || c.meta.memory    === mem;
+    return condMatch && discMatch && memMatch;
+  });
 
   const v_on  = find('ste', 'verbose', 'on');
   const v_off = find('ste', 'verbose', 'off');

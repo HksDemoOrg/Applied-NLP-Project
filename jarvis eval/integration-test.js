@@ -60,7 +60,7 @@ async function run() {
   seenPromptsForCmd.clear();
 
   const handles = buildContext({
-    srcDir: path.join(__dirname, 'src'),
+    srcDir: path.join(__dirname, '..', 'frontend'),
     discoveryMode: 'verbose',
     memoryEnabled: true,
   });
@@ -92,7 +92,7 @@ async function run() {
   callCount = 0; seenPromptsForCmd.clear();
 
   const handlesB = buildContext({
-    srcDir: path.join(__dirname, 'src'),
+    srcDir: path.join(__dirname, '..', 'frontend'),
     discoveryMode: 'verbose',
     memoryEnabled: false,
   });

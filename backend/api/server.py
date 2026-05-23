@@ -68,25 +68,112 @@ DESCRIPTOR_PATTERNS = [
 
 CHANNELS = ['kick', 'snare', 'hihat', 'clap']
 
+_DESCRIPTOR_ATOMS = sorted(set(atom for _, atom in DESCRIPTOR_PATTERNS))
 
-def extract_descriptor(text):
-    """Return (prolog_atom, [channels]) or (None, None) if no known descriptor found."""
+_EXTRACTION_PROMPT = (
+    "Extract the music production goal from this command.\n"
+    "Return ONLY a single line of valid JSON: "
+    '{{"descriptor": "<atom_or_null>", "channels": [<channel_list>]}}\n\n'
+    "Rules:\n"
+    "- descriptor: use a known descriptor ONLY if the command is literally requesting\n"
+    "  that quality, is a direct natural-language paraphrase of it, or is an inversion\n"
+    "  where the stated problem implies its corrective opposite.\n"
+    "  Do NOT map based on loose thematic similarity — if the descriptor word is not\n"
+    "  in the known list and is not a paraphrase of one, return null.\n"
+    "- Paraphrase examples (DO map): 'needs more space' → 'spacious',\n"
+    "  'too much reverb' → 'drier', 'more punch' → 'punchier', 'less bright' → 'darker'.\n"
+    "- Inversion examples (DO map): 'too muddy, make it clean' → 'cleaner',\n"
+    "  'sounds too bright, tone it down' → 'darker', 'too harsh' → 'softer'.\n"
+    "- Null examples (do NOT map to a thematically similar known descriptor):\n"
+    "  'add echo' → null  (echo is a distinct effect, not the same as more_reverb)\n"
+    "  'make it distant' → null  (no known descriptor for spatial distance)\n"
+    "  'make it hollow' → null  (hollow is not a known quality)\n"
+    "  'make it muffled' → null  (muffled is not the same as muddy or darker)\n"
+    "  'make it smoother' → null  (smooth is not in the known list)\n"
+    "  'make it heavier' → null  (heavy is not in the known list)\n"
+    "  'apply a phaser' → null  (technical effect with no known equivalent)\n"
+    "- channels: the specific drum channels mentioned (kick/snare/hihat/clap),\n"
+    "  or all four if none are specified.\n\n"
+    "Known descriptors: {atoms}\n\n"
+    'Command: "{text}"'
+)
+
+
+def call_gemini_extract(text):
+    """Lightweight Gemini call for descriptor+channel extraction.
+    No state injection, no system prompt, deterministic (temperature=0)."""
+    prompt = _EXTRACTION_PROMPT.format(
+        atoms=', '.join(_DESCRIPTOR_ATOMS),
+        text=text,
+    )
+    payload = {
+        "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+        "generationConfig": {
+            "maxOutputTokens": 256,
+            "temperature": 0.0,
+            "thinkingConfig": {"thinkingBudget": 0},  # disable thinking — simple classification
+        },
+    }
+    response = requests.post(GEMINI_URL, json=payload)
+    data = response.json()
+    if 'error' in data:
+        raise Exception(data['error']['message'])
+
+    candidates = data.get('candidates', [])
+    if not candidates:
+        raise Exception('No candidates in response')
+    parts = candidates[0].get('content', {}).get('parts', [])
+    if not parts:
+        raise Exception('No parts in response content')
+
+    raw = parts[0].get('text', '').strip()
+    raw = raw.replace('```json', '').replace('```', '').strip()
+
+    m = re.search(r'\{[^{}]+\}', raw)
+    if not m:
+        raise Exception(f'No JSON object in: {raw[:80]}')
+    return json.loads(m.group())
+
+
+def _extract_descriptor_keyword(text):
+    """Keyword substring fallback — used when LLM extraction fails."""
     lower = text.lower().replace('hi-hat', 'hihat')
-
     descriptor = None
     for pattern, atom in DESCRIPTOR_PATTERNS:
         if pattern in lower:
             descriptor = atom
             break
-
     if not descriptor:
         return None, None
-
-    channels = [ch for ch in CHANNELS if ch in lower]
-    if not channels:
-        channels = CHANNELS
-
+    channels = [ch for ch in CHANNELS if ch in lower] or CHANNELS
     return descriptor, channels
+
+
+def extract_descriptor(text):
+    """Return (prolog_atom, [channels]) or (None, None).
+
+    Uses LLM to extract the goal predicate so that negated/contrasted commands
+    (e.g. 'too muddy, make it clean') resolve to the CORRECTIVE descriptor
+    ('cleaner') rather than the problem descriptor ('muddy').
+    Falls back to keyword matching if the LLM call fails.
+    """
+    try:
+        result = call_gemini_extract(text)
+        descriptor = result.get('descriptor')
+        channels   = result.get('channels') or []
+
+        if not descriptor or descriptor in ('null', 'none', ''):
+            return None, None
+
+        if descriptor not in set(_DESCRIPTOR_ATOMS):
+            return None, None
+
+        valid_channels = [ch for ch in channels if ch in CHANNELS]
+        return descriptor, valid_channels or CHANNELS
+
+    except Exception as e:
+        app.logger.warning(f'LLM descriptor extraction failed, using keyword fallback: {e}')
+        return _extract_descriptor_keyword(text)
 
 
 # Read current parameter value from the JSON state sent by the frontend.

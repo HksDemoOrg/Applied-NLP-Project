@@ -32,7 +32,7 @@ function parseArgs(argv) {
     out: null,
     maxSessions: SESSIONS.length,
     rateLimitMs: 250,
-    src: path.join(__dirname, 'src'),
+    src: path.join(__dirname, '..', 'frontend'),
   };
   for (let i = 2; i < argv.length; i++) {
     const a = argv[i];

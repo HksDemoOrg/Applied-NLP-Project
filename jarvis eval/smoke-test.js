@@ -5,7 +5,7 @@ const path = require('path');
 console.log('Testing eval bundle loads...');
 
 const handles = buildContext({
-  srcDir: path.join(__dirname, 'src'),
+  srcDir: path.join(__dirname, '..', 'frontend'),
   discoveryMode: 'verbose',
   memoryEnabled: true,
 });
