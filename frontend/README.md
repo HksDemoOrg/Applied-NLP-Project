@@ -1,6 +1,6 @@
 # Jarvis — Browser-Based NLP Drum Machine
 
-**Current version:** v0.8.16 (May 2026)
+**Current version:** v0.8.17 (May 2026)
 **Status:** Active development. Course deliverable for METU CENG7811 Applied NLP; product candidate for ODTÜ70 university endowment fund.
 **Stack:** Pure HTML/CSS/JavaScript (no build step, no module system) + Tone.js 14.8.49 + Gemini API.
 **Run:** Serve the folder with any HTTP server (e.g. `python -m http.server 8000`) and open `index.html`. File:// protocol won't work (CORS, MediaDevices).
@@ -98,10 +98,11 @@ These rules must not be violated when changing code; downstream behavior depends
 
 ## Recent versions
 
-Detailed catalog: see `HANDOFF_v0.8.16.md`.
+Detailed catalog: see `HANDOFF_v0.8.17.md` (which links back to `HANDOFF_v0.8.16.md` for items before this version).
 
 | Version | One-line summary |
 |---|---|
+| v0.8.17 | Four bug fixes: live-trigger velocity passthrough, master FX in undo/save-load, slider-spam removed. Node.js test coverage (79 assertions). Song-library scaffolding (`scripts/prepare_song.py` + `library.js`) introduced; not yet wired into runtime |
 | v0.8.16 | Tap tempo, visual metronome, master FX UI popover, sample channels in WAV export |
 | v0.8.15 | Master FX chain (glue comp + brickwall limiter), shift+click selection + Delete key |
 | v0.8.14 | Save/load project as JSON (Ctrl+S) |

@@ -173,27 +173,29 @@ function adjustVol(target, delta) {
 // Keys mirror Tone.Compressor/Limiter param names so the LLM can map
 // natural-language descriptors (e.g. "tighten the kit" → threshold -12,
 // ratio 4) without inventing custom parameter names.
+//
+// v0.8.17 fix: the standalone setters used to call addLog() + emitCode() on
+// every invocation. The MASTER panel sliders use `oninput=` which fires ~30
+// times/second during a drag — that was flooding the voice log and code
+// editor with dozens of redundant entries per slider movement. Matches the
+// convention for setVol / setBpm: state-only here, codeLog only inside
+// buildApi (LLM/code-editor path), no per-write log spam from sliders.
 function setMasterCompressor(params) {
-  if (!masterCompressor) { addLog('JARVIS', 'Master bus not ready — wait for synth init', null); return; }
+  if (!masterCompressor) return; // pre-init guard — silent (slider drags before initSynths just no-op)
   if (typeof params !== 'object' || params === null) return;
   if (typeof params.threshold === 'number') masterCompressor.threshold.value = params.threshold;
   if (typeof params.ratio === 'number')     masterCompressor.ratio.value     = clamp(params.ratio, 1, 20);
   if (typeof params.attack === 'number')    masterCompressor.attack.value    = clamp(params.attack, 0.001, 1);
   if (typeof params.release === 'number')   masterCompressor.release.value   = clamp(params.release, 0.001, 5);
   if (typeof params.knee === 'number')      masterCompressor.knee.value      = clamp(params.knee, 0, 40);
-  addLog('JARVIS', `Master compressor: ${JSON.stringify(params)}`, null);
-  emitCode(`setMasterCompressor(${JSON.stringify(params)})`);
 }
 
 function setMasterLimiter(params) {
-  if (!masterLimiter) { addLog('JARVIS', 'Master bus not ready — wait for synth init', null); return; }
+  if (!masterLimiter) return;
   if (typeof params !== 'object' || params === null) return;
   if (typeof params.threshold === 'number') {
-    // Tone.Limiter.threshold is a Param in dB
     masterLimiter.threshold.value = clamp(params.threshold, -60, 0);
   }
-  addLog('JARVIS', `Master limiter: ${JSON.stringify(params)}`, null);
-  emitCode(`setMasterLimiter(${JSON.stringify(params)})`);
 }
 
 function getProjectState() {
@@ -253,8 +255,11 @@ function buildApi() {
     saveProject:     () => { saveProject(); codeLog('ok', `// saveProject() ✓`); },
     loadProject:     () => { triggerLoadProjectDialog(); codeLog('ok', `// loadProject() ✓ (open file picker)`); },
     // v0.8.15: master bus
-    setMasterCompressor: (p) => { setMasterCompressor(p); codeLog('ok', `// setMasterCompressor(${JSON.stringify(p)}) ✓`); },
-    setMasterLimiter:    (p) => { setMasterLimiter(p);    codeLog('ok', `// setMasterLimiter(${JSON.stringify(p)}) ✓`); },
+    // v0.8.17: emitCode lives here (not in standalone setters) so LLM /
+    // code-editor invocations still appear in the editor, but slider drags
+    // (which call the standalone setter directly at ~30Hz) don't pollute.
+    setMasterCompressor: (p) => { setMasterCompressor(p); emitCode(`setMasterCompressor(${JSON.stringify(p)})`); codeLog('ok', `// setMasterCompressor(${JSON.stringify(p)}) ✓`); },
+    setMasterLimiter:    (p) => { setMasterLimiter(p);    emitCode(`setMasterLimiter(${JSON.stringify(p)})`);    codeLog('ok', `// setMasterLimiter(${JSON.stringify(p)}) ✓`); },
     // v0.8.10: hit-position quantize (snap in place, preserves multi-bar timing).
     quantizeHits:    (ch, g, a) => { quantizeHits(ch, g, a);    codeLog('ok', `// quantizeHits('${ch}', ${g||16}, ${a==null?1:a}) ✓`); },
     quantizeAllHits: (g, a)     => { quantizeAllHits(g, a);     codeLog('ok', `// quantizeAllHits(${g||16}, ${a==null?1:a}) ✓`); },

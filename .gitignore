@@ -1,4 +1,6 @@
+HANDOFF.md
 node_modules/\n.env\ndist/
 .env
 .codegraph/
 .venv/
+frontend/repomix-output.xml

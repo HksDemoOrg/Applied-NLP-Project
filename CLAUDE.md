@@ -1,8 +1,8 @@
 # Project
 
-## Architecture — two independent systems
-- **Frontend** (`frontend/`): plain JS that calls Gemini directly from the browser. No Flask backend involved in the UI flow.
-- **Backend** (`backend/`): standalone Flask API with a 3-tier pipeline. Not connected to the frontend currently.
+## Architecture — two command paths
+- **Frontend** (`frontend/`): plain JS in the browser. Functional commands → direct Gemini. Subjective commands → routed by `USE_LOCAL_BACKEND` flag (`frontend/config.js`): on → POST to Flask backend, off → direct Gemini.
+- **Backend** (`backend/`): standalone Flask API with a 3-tier Prolog/Gemini pipeline. Reached only when `USE_LOCAL_BACKEND` is on.
 
 ## Stack
 - Backend: Python/Flask + pyswip (SWI-Prolog) + Gemini API

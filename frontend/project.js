@@ -22,7 +22,7 @@
 //   - Playback position, recording state.
 // ─────────────────────────────────────────────
 
-const PROJECT_SCHEMA_VERSION = 'jarvis-v0.8.14';
+const PROJECT_SCHEMA_VERSION = 'jarvis-v0.8.17';
 
 function saveProject() {
   const data = {
@@ -34,6 +34,9 @@ function saveProject() {
     hitLog:   JSON.parse(JSON.stringify(hitLog)),
     channels: JSON.parse(JSON.stringify(projectState.channels)),
     plugins:  projectState.plugins ? JSON.parse(JSON.stringify(projectState.plugins)) : null,
+    // v0.8.17: master bus FX. _captureMasterFx is defined in history.js;
+    // null-tolerant on load via _applyMasterFx in _applyState.
+    master:   (typeof _captureMasterFx === 'function') ? _captureMasterFx() : null,
   };
 
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
@@ -85,6 +88,7 @@ async function loadProjectFromFile(file) {
       hitLog:   data.hitLog,
       channels: data.channels,
       plugins:  data.plugins || null,
+      master:   data.master  || null, // v0.8.17 — older files just leave master alone
     });
 
     addLog('JARVIS', `Project loaded ← ${file.name} (schema ${data.version || 'unknown'})`, null);
