@@ -128,7 +128,13 @@ function triggerDrum(type, fromDetection = false) {
 
   // If a sample is loaded for this channel, play it instead of the synth.
   // triggerChannel returns true if it played; false means fall through to synth.
-  const playedSample = (typeof triggerChannel === 'function') && triggerChannel(type);
+  // v0.8.17 fix: pass explicit v=1 for live triggers (pad click / mic-detected).
+  // Without this, samples.js triggerChannel skips its `player.volume.value =
+  // gainToDb(velocity)` write (typeof velocity !== 'number'), and the Player
+  // keeps whatever dB the previous scheduled hit left on it. Side effect: a
+  // scheduled v=0.05 hit followed by a live pad press would play the live
+  // trigger at ~-26 dB. Now live = 1.0 = 0 dB unconditionally.
+  const playedSample = (typeof triggerChannel === 'function') && triggerChannel(type, undefined, 1);
 
   if (!playedSample) {
     switch(type) {
@@ -249,6 +255,47 @@ function startWaveform() {
 // ─────────────────────────────────────────────
 const prevEnergy = { kick:0, snare:0, hihat:0, clap:0 };
 
+// TEMP debug meter — visualises live mic energy vs the current trigger
+// threshold so focused-mode sensitivity can be calibrated to a real mic.
+// The threshold marker sits at 50% of the track; the bar turns lime when
+// energy crosses it (= would fire). Remove once detection is dialed in.
+// TEMP calibration capture — records onset-candidate samples during focused
+// recording (every tick where there's sound above the ambient floor) so
+// detection can be tuned to a real mic. After a take, call dumpMicTrace() in
+// the browser console and copy the table. Remove with the debug meter.
+let _micTrace = [];
+function dumpMicTrace() {
+  if (!_micTrace.length) { console.log('mic trace empty — record in a FOCUSED mode (one pad) first'); return; }
+  const firedN = _micTrace.filter(r => r.fired).length;
+  const t0 = _micTrace[0].now;
+  const rows = _micTrace.map(r =>
+    `${r.now - t0}\t${r.e.toFixed(4)}\t${r.flux.toFixed(4)}\t${r.floor.toFixed(4)}\t${r.rise.toFixed(4)}\t${r.fired ? 'FIRED' : ''}`
+  ).join('\n');
+  console.log(`=== mic trace: ${_micTrace.length} samples above floor, ${firedN} fired ===\nms\tenergy\tflux\tfloor\trise\tfired\n${rows}\n=== end ===`);
+  return `${_micTrace.length} samples, ${firedN} fired — copy the table above and paste it back`;
+}
+
+let _meterTick = 0, _meterPeak = 0, _meterHits = 0;
+function updateMicMeter(overall, triggerLevel, noiseFloor, fired) {
+  const m = document.getElementById('micMeter');
+  if (!m) return;
+  if (fired) { _meterHits++; m.classList.add('fired'); setTimeout(() => m.classList.remove('fired'), 120); }
+  // Peak-hold: a beatbox hit is a fast transient, so hold the max and decay it
+  // slowly (~0.97/tick) so the peak value is actually readable.
+  _meterPeak = Math.max(overall, _meterPeak * 0.97);
+  if (++_meterTick % 4 !== 0) return;  // ~60ms refresh
+  const bar = document.getElementById('micMeterBar');
+  const val = document.getElementById('micMeterVal');
+  if (triggerLevel) {
+    const pct = Math.min(100, (overall / (triggerLevel * 2)) * 100);
+    if (bar) { bar.style.width = pct + '%'; bar.style.background = overall > triggerLevel ? 'var(--lime)' : 'var(--orange)'; }
+    if (val) val.textContent = `now ${overall.toFixed(4)} · peak ${_meterPeak.toFixed(4)} · thr ${triggerLevel.toFixed(4)} · floor ${(noiseFloor || 0).toFixed(4)} · hits ${_meterHits}`;
+  } else {
+    if (bar) { bar.style.width = Math.min(100, (overall / 0.05) * 100) + '%'; bar.style.background = 'var(--orange)'; }
+    if (val) val.textContent = `now ${overall.toFixed(4)} · peak ${_meterPeak.toFixed(4)} · (ALL mode — per-band)`;
+  }
+}
+
 function startDetection() {
   if (detectIntervalId) { clearInterval(detectIntervalId); detectIntervalId = null; }
   if (!analyser) return;
@@ -260,9 +307,10 @@ function startDetection() {
   const freqBuf = new Float32Array(bufLen);
 
   Object.keys(prevEnergy).forEach(k => prevEnergy[k] = 0);
+  _meterPeak = 0; _meterHits = 0; _micTrace = [];
   let prevOverallEnergy = 0;
-  let inOnset = false;
-  let onsetSilenceCounter = 0;
+  let noiseFloor = 0;        // adaptive ambient baseline (focused mode)
+  let inHit = false, hitPeak = 0;  // envelope-hysteresis re-arm state
 
   function getOverallEnergy() {
     let sum = 0;
@@ -299,9 +347,11 @@ function startDetection() {
     localAnalyser.getFloatFrequencyData(freqBuf);
     const now = Date.now();
     const sf = sensitivity / 5.0;
+    const overall = getOverallEnergy();
 
     if (focusMode === 'all') {
-      // ALL MODE: frequency band classification
+      // ALL MODE: frequency band classification (unchanged — the band
+      // crosstalk / misclassification problem is tackled separately).
       const BASE_THRESH = { kick:0.018, snare:0.012, hihat:0.004, clap:0.010 };
       for (const type of TRACKS) {
         const energy = getBandEnergy(BANDS[type].low, BANDS[type].high);
@@ -314,31 +364,71 @@ function startDetection() {
         }
         prevEnergy[type] = energy * 0.6 + prevEnergy[type] * 0.4;
       }
+      updateMicMeter(overall, null, null, false);
     } else {
-      // FOCUSED MODE: onset detection only
-      const overall = getOverallEnergy();
-      const ONSET_THRESH = 0.025 / sf;
-      const DELTA_THRESH = 0.015 / sf;
-      const delta = overall - prevOverallEnergy;
-      const cooldownOk = (now - lastHit[focusMode]) > COOLDOWN[focusMode];
+      // FOCUSED MODE: spectral-flux onset detection with a short refractory
+      // window. A hit = a sharp RISE (flux) above the learned ambient floor,
+      // not just crossing an absolute level — so a soft "du" riding on the
+      // decaying tail of a loud "dush" still registers its little rise. After
+      // firing we lock out only REFRACTORY_MS before re-arming (no waiting for
+      // silence), so fast uneven rhythms ("dush du dush du") aren't swallowed.
+      if (noiseFloor === 0) noiseFloor = overall;
+      else if (overall < noiseFloor * 1.5) noiseFloor = noiseFloor * 0.9 + overall * 0.1;
+      else noiseFloor = noiseFloor * 0.999 + overall * 0.001; // barely rise during a loud passage
 
-      if (!inOnset && delta > DELTA_THRESH && overall > ONSET_THRESH && cooldownOk) {
-        inOnset = true;
-        onsetSilenceCounter = 0;
+      // flux = positive rise vs a fast-tracking previous level.
+      const flux = Math.max(0, overall - prevOverallEnergy);
+
+      // Sensitivity 1..10 → how big a rise counts as a hit (higher = softer).
+      // The relative term (floor*ratio) handles noisy mics; on a quiet/clean
+      // mic the floor sits near 0 so the ABSOLUTE floor below carries the
+      // slider. minFlux maps LINEARLY across the slider onto this mic's actual
+      // dynamic range (hits ~0.0006, soft "du"s ~0.0002, silence ~0.0000) so
+      // the whole slider is usable — the old inverse curve put sens 1 above the
+      // loudest hit, making the bottom half a dead zone.
+      //   sens 1  → 0.0005  (deliberate loud hits only)
+      //   sens 10 → 0.00012 (catch the soft "du"s)
+      // The low end stays selective on purpose — that's what "low sensitivity"
+      // is for; flattening it would remove the ignore-soft-noise option.
+      const triggerRatio = 1.5 + (10 - sensitivity) * 0.4;
+      const SENS_FLUX_LOUD = 0.0005;   // sensitivity = 1
+      const SENS_FLUX_SOFT = 0.00012;  // sensitivity = 10
+      const minFlux = SENS_FLUX_LOUD + (SENS_FLUX_SOFT - SENS_FLUX_LOUD) * (sensitivity - 1) / 9;
+      const riseLevel = Math.max(noiseFloor * (triggerRatio - 1), minFlux);
+
+      // Re-arm on DECAY, not a fixed timer (envelope hysteresis). Fire on a
+      // rise; then hold until energy falls below half its peak (the onset is
+      // over). A slow single onset ramps monotonically → never dips → fires
+      // once. A fast soft "du" on a "dush"'s decaying tail is rise-fall-rise →
+      // the fall re-arms → the "du" fires even ~80ms later, which a long
+      // refractory would have swallowed. A short min-gap guards attack jitter.
+      const MIN_REFRACTORY_MS = 45;
+      const refractoryOk = (now - lastHit[focusMode]) > MIN_REFRACTORY_MS;
+
+      let fired = false;
+      if (!inHit && refractoryOk && flux > riseLevel && overall > noiseFloor + minFlux) {
         lastHit[focusMode] = now;
         triggerDrum(focusMode, true);
+        fired = true;
+        inHit = true;
+        hitPeak = overall;
+      }
+      if (inHit) {
+        if (overall > hitPeak) hitPeak = overall;       // track the peak
+        else if (overall < hitPeak * 0.5) inHit = false; // decayed → ready for next onset
       }
 
-      if (inOnset) {
-        if (overall < ONSET_THRESH * 0.4) {
-          onsetSilenceCounter++;
-          if (onsetSilenceCounter > 3) inOnset = false;
-        } else {
-          onsetSilenceCounter = 0;
-        }
+      // Light smoothing → prev tracks closely so back-to-back hits each show a
+      // fresh rise (heavy smoothing would bury the second hit under the first).
+      prevOverallEnergy = overall * 0.7 + prevOverallEnergy * 0.3;
+
+      // Calibration capture: log any activity above ambient (incl. missed "du"s)
+      if (overall > noiseFloor * 1.2) {
+        _micTrace.push({ now, e: overall, flux, floor: noiseFloor, rise: riseLevel, fired });
+        if (_micTrace.length > 2000) _micTrace.shift();
       }
 
-      prevOverallEnergy = overall * 0.55 + prevOverallEnergy * 0.45;
+      updateMicMeter(overall, noiseFloor + riseLevel, noiseFloor, fired);
     }
   }, 15);
 }
