@@ -417,6 +417,20 @@ DEMO_REJECT_PROPOSAL = ('glitchy', [
     'rule(glitchy, stutter, rate, set_absolute, 16).',   # rejected: no such effect/param
 ])
 
+# ─── Scripted demo: forced API errors (error-handling beat) ─────────────────
+# Real Gemini failures (429 quota / rate-limit, 503 down, network timeouts)
+# can't be summoned on demand and would burn quota. Typing one of these phrases
+# makes the next Gemini call raise that classified error, so the red error box
+# can be shown on cue during the demo — same idea as DEMO_REJECT_TRIGGER above,
+# but driven by typed text so no server restart is needed. Checked in
+# call_gemini against the command text; absent the phrase, behaviour is normal.
+DEMO_ERROR_TRIGGERS = {
+    'demo timeout':     'timeout',
+    'demo quota':       'quota',
+    'demo ratelimit':   'rate_limit',
+    'demo unavailable': 'unavailable',
+}
+
 
 def _generate_tier2_rules(text):
     """Ask Gemini to coin a descriptor atom and write rule/5 facts for it.
@@ -547,6 +561,10 @@ RULES:
 
 
 def call_gemini(system_prompt, user_message, state):
+    low = user_message.lower()
+    for phrase, kind in DEMO_ERROR_TRIGGERS.items():
+        if phrase in low:
+            raise GeminiError(f'Forced {kind} error (demo trigger "{phrase}")', kind=kind)
     full_prompt = system_prompt + f"\n\nCURRENT PROJECT STATE:\n{json.dumps(state, indent=2)}"
     payload = {
         "system_instruction": {"parts": [{"text": full_prompt}]},
