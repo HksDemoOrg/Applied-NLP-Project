@@ -15,6 +15,7 @@ Issues to address before submission. Ordered by effort required.
 **Result:** ~~5/9~~ → **9/9 descriptors now agree directionally** after aligning all 6 mismatches. Full pre-fix data in `data/prolog_direction_validation_results.txt`.
 
 **Fixes applied (all 6):**
+
 - `lighter`: reverb wet and decay both flipped to `increase` (matching SocialFX listener intuition)
 - `softer`: compressor attack flipped to `decrease`, ratio flipped to `increase`
 - `distorted`: compressor threshold flipped to `decrease`
@@ -46,6 +47,7 @@ The Logic-LM subjective pipeline does not use plugin memory. Conditions (d) and 
 ## 4. STE success rate is lower than baseline (97% vs 99%) — framing matters
 
 **The numbers:**
+
 - STE: Succ%=97%, Jacc=0.923, Xact%=90%
 - Baseline: Succ%=99%, Jacc=0.783, Xact%=74%
 
@@ -83,6 +85,7 @@ Plugin memory hurts Qwen2.5-coder:7b but helps Gemini. Verbose+mem-on gives Qwen
 Gemini benefits from memory because it uses memory to confirm param spellings it already approximates from internal knowledge. Qwen lacks that internal knowledge and is misled by the memory prior.
 
 **Fix applied:**
+
 - Rephrased memory prompt from "Use these exact names — they are confirmed to work" to "These spellings are correct. Read the command to decide which parameter is needed; use a name from this list only when it matches what the command is asking for." This reduced the harm (42% → 47%) but did not eliminate it.
 - `run_full_eval.sh` now accepts `--no-memory` flag, which runs Table 1 func-ste without memory (best config for Qwen) while Table 2 still runs the full ablation. Gemini trials use the default (memory on).
 
