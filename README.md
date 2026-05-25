@@ -73,7 +73,7 @@ No build step required. Open `frontend/index.html` directly in a browser.
 
 ## Datasets
 
-Both datasets live in `jarvis eval/`
+Both datasets live in `jarvis eval/`.
 
 ### Functional dataset (`dataset.js`)
 
