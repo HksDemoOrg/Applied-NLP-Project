@@ -74,13 +74,13 @@ rule(warmer, eq,      highCut,  decrease,     1500).
 rule(warmer, eq,      lowShelf, increase,     2).
 rule(warmer, eq,      midGain,  increase,     1).
 rule(warmer, eq,      midFreq,  set_absolute, 400).
-rule(warmer, reverb,  wet,      increase,     0.05).
+rule(warmer, reverb,  wet,      decrease,     0.05).
 
 % lighter
 rule(lighter, eq,      highCut,  increase,     2000).
 rule(lighter, eq,      lowShelf, decrease,     3).
-rule(lighter, reverb,  wet,      decrease,     0.1).
-rule(lighter, reverb,  decay,    decrease,     0.3).
+rule(lighter, reverb,  wet,      increase,     0.1).
+rule(lighter, reverb,  decay,    increase,     0.3).
 rule(lighter, channel, velocity, increase,     0.1).
 
 
@@ -97,8 +97,8 @@ rule(punchier, eq,         midFreq,   set_absolute, 2500).
 rule(punchier, channel,    velocity,  increase,     0.15).
 
 % softer
-rule(softer, compressor, attack,   increase,  15).
-rule(softer, compressor, ratio,    decrease,  1).
+rule(softer, compressor, attack,   decrease,  15).
+rule(softer, compressor, ratio,    increase,  1).
 rule(softer, eq,         highCut,  decrease,  1000).
 rule(softer, channel,    velocity, decrease,  0.15).
 rule(softer, reverb,     wet,      increase,  0.1).
@@ -128,7 +128,7 @@ rule(crunchy, compressor, ratio,    increase,     2).
 
 % distorted
 rule(distorted, compressor, ratio,     increase, 3).
-rule(distorted, compressor, threshold, increase, 6).
+rule(distorted, compressor, threshold, decrease, 6).
 
 % muddy
 rule(muddy, eq,     midGain,  increase,     4).

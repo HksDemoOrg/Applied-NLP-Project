@@ -29,9 +29,11 @@ OUT_DIR="${1:-results/full_$(date +%Y%m%d-%H%M%S)}"
 shift 2>/dev/null || true
 
 EXTRA_FLAGS=()
+NO_MEMORY=false
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --max|--rate-limit-ms) EXTRA_FLAGS+=("$1" "$2"); shift 2 ;;
+    --no-memory) NO_MEMORY=true; shift ;;
     *) echo "Unknown flag: $1"; exit 1 ;;
   esac
 done
@@ -55,7 +57,7 @@ fi
 # ─── TABLE 1: 4 unique paths ─────────────────────────────────────────────────
 echo "━━━ TABLE 1 (4 runs) ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 
-for PATH_NAME in func-baseline func-ste subj-baseline subj-prolog; do
+for PATH_NAME in func-baseline subj-baseline subj-prolog; do
   echo ""
   echo "─── $PATH_NAME ──────────────────────────────────────────────────"
   node run_path.js --path "$PATH_NAME" \
@@ -63,15 +65,39 @@ for PATH_NAME in func-baseline func-ste subj-baseline subj-prolog; do
     ${EXTRA_FLAGS[@]:+"${EXTRA_FLAGS[@]}"}
 done
 
+echo ""
+echo "─── func-ste (memory:$([ "$NO_MEMORY" = true ] && echo off || echo on)) ─────────────────────────────"
+if [[ "$NO_MEMORY" == true ]]; then
+  node run_path.js --path func-ste --no-memory \
+    --out "$T1_DIR/func_ste.jsonl" \
+    ${EXTRA_FLAGS[@]:+"${EXTRA_FLAGS[@]}"}
+else
+  node run_path.js --path func-ste \
+    --out "$T1_DIR/func_ste.jsonl" \
+    ${EXTRA_FLAGS[@]:+"${EXTRA_FLAGS[@]}"}
+fi
+
 # ─── TABLE 2: 3 new conditions (reuse Table 1 results for C1 + C5) ───────────
 echo ""
 echo "━━━ TABLE 2 (3 new runs) ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 
-echo ""
-echo "─── C2: func-ste  verbose  memory:off ───────────────────────────"
-node run_path.js --path func-ste --no-memory \
-  --out "$T2_DIR/c2_verbose_mem-off.jsonl" \
-  ${EXTRA_FLAGS[@]:+"${EXTRA_FLAGS[@]}"}
+if [[ "$NO_MEMORY" == true ]]; then
+  # Table 1 func_ste ran mem-off → reuse as C2; run C1 (mem-on) fresh
+  ln -sf "$(realpath "$T1_DIR/func_ste.jsonl")" "$T2_DIR/c2_verbose_mem-off.jsonl"
+  echo ""
+  echo "─── C1: func-ste  verbose  memory:on  (Table 1 used mem-off, C1 runs fresh) ──"
+  node run_path.js --path func-ste \
+    --out "$T2_DIR/c1_verbose_mem-on.jsonl" \
+    ${EXTRA_FLAGS[@]:+"${EXTRA_FLAGS[@]}"}
+else
+  # Table 1 func_ste ran mem-on → reuse as C1; run C2 (mem-off) fresh
+  ln -sf "$(realpath "$T1_DIR/func_ste.jsonl")" "$T2_DIR/c1_verbose_mem-on.jsonl"
+  echo ""
+  echo "─── C2: func-ste  verbose  memory:off ───────────────────────────"
+  node run_path.js --path func-ste --no-memory \
+    --out "$T2_DIR/c2_verbose_mem-off.jsonl" \
+    ${EXTRA_FLAGS[@]:+"${EXTRA_FLAGS[@]}"}
+fi
 
 echo ""
 echo "─── C3: func-ste  sparse   memory:on ────────────────────────────"
@@ -85,8 +111,7 @@ node run_path.js --path func-ste --no-memory --discovery sparse \
   --out "$T2_DIR/c4_sparse_mem-off.jsonl" \
   ${EXTRA_FLAGS[@]:+"${EXTRA_FLAGS[@]}"}
 
-# Symlink Table 1 results into Table 2 dir (C1 and C5, no extra runs)
-ln -sf "$(realpath "$T1_DIR/func_ste.jsonl")"      "$T2_DIR/c1_verbose_mem-on.jsonl"
+# C5 always reuses Table 1 baseline
 ln -sf "$(realpath "$T1_DIR/func_baseline.jsonl")" "$T2_DIR/c5_baseline.jsonl"
 
 # ─── Print results ────────────────────────────────────────────────────────────
