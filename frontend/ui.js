@@ -197,11 +197,19 @@ function renderSteTrace() {
   ];
   t.attempts.forEach(a => {
     const cls = a.ok ? 'ok' : (a.error ? 'err' : '');
-    const badge = a.ok ? '✓ SUCCESS' : (a.error ? '✗ FAILED' : '…');
+    const v = a.ok
+      ? { txt: '✓ SUCCESS', cls: 'ok' }
+      : (a.error ? { txt: '✗ FAILED', cls: 'fail' } : { txt: '… RUNNING', cls: 'pending' });
     let html = `<div class="trace-attempt ${cls}">`;
-    html += `<div class="trace-attempt-n">ATTEMPT ${a.n} · ${badge}</div>`;
+    html += `<div class="trace-attempt-head">
+        <span class="trace-attempt-n">ATTEMPT ${a.n}</span>
+        <span class="trace-verdict trace-verdict-${v.cls}">${v.txt}</span>
+      </div>`;
     if (a.code) html += `<div class="trace-code">${escapeHtml(a.code)}</div>`;
-    if (a.error) html += `<div class="trace-err">→ ${escapeHtml(a.error)}</div>`;
+    // A classified API/transport failure reuses the cascade's red box for
+    // visual parity. An execution error (STE retry — no error_kind) stays plain.
+    if (a.error_kind) html += renderTierError({ error_kind: a.error_kind, error: a.error });
+    else if (a.error) html += `<div class="trace-err">→ ${escapeHtml(a.error)}</div>`;
     if (a.discovered) html += `<div class="trace-discovered">◆ learned [${escapeHtml(a.discovered.plugin)}] params: ${escapeHtml(a.discovered.params.join(', '))}</div>`;
     if (a.tierTrace) html += renderTierCascade(a.tierTrace);
     html += `</div>`;

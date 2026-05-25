@@ -471,7 +471,13 @@
   .trace-attempt { border-left: 2px solid #222; padding: 6px 10px; margin-bottom: 8px; background: rgba(255,255,255,0.02); }
   .trace-attempt.ok { border-left-color: var(--green); }
   .trace-attempt.err { border-left-color: var(--red); }
-  .trace-attempt-n { color: #666; font-size: 9px; letter-spacing: 2px; margin-bottom: 3px; }
+  .trace-attempt-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+  .trace-attempt-n { color: #666; font-size: 9px; letter-spacing: 2px; }
+  /* Verdict chip — glowing pill mirroring the cascade's .tier-verdict colours */
+  .trace-verdict { font-size: 9px; font-weight: 600; letter-spacing: 1px; padding: 1px 7px; border-radius: 10px; border: 1px solid transparent; }
+  .trace-verdict-ok   { color: var(--green); border-color: var(--green); background: rgba(6,255,165,0.10);  box-shadow: 0 0 6px rgba(6,255,165,0.45); }
+  .trace-verdict-fail { color: var(--red);   border-color: var(--red);   background: rgba(255,68,68,0.10);  box-shadow: 0 0 6px rgba(255,68,68,0.45); }
+  .trace-verdict-pending { color: #888; border-color: #444; }
   .trace-code { color: #a8ff78; white-space: pre-wrap; font-size: 10px; margin: 2px 0; }
   .trace-err { color: var(--red); font-size: 10px; margin: 2px 0; }
   .trace-discovered { color: var(--yellow); font-size: 10px; margin: 2px 0; }
