@@ -10,11 +10,18 @@ from dotenv import load_dotenv
 
 load_dotenv()  # reads .env file in the same folder as this script
 
+LLM_PROVIDER = os.environ.get('LLM_PROVIDER', 'gemini').lower()  # 'gemini' | 'ollama'
+OLLAMA_URL   = os.environ.get('OLLAMA_URL',   'http://localhost:11434/v1/chat/completions')
+OLLAMA_MODEL = os.environ.get('OLLAMA_MODEL', 'qwen2.5-coder:7b')
+
 GEMINI_API_KEY = os.environ.get('GEMINI_API_KEY')
-if not GEMINI_API_KEY:
+if LLM_PROVIDER == 'gemini' and not GEMINI_API_KEY:
     raise RuntimeError("GEMINI_API_KEY not found. Add it to your .env file.")
 
-GEMINI_URL = f'https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key={GEMINI_API_KEY}'
+GEMINI_URL = (
+    f'https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key={GEMINI_API_KEY}'
+    if GEMINI_API_KEY else None
+)
 
 app = Flask(__name__)
 CORS(app)
@@ -99,19 +106,55 @@ _EXTRACTION_PROMPT = (
 )
 
 
+def _ollama_chat(system_prompt, user_message, temperature, max_tokens):
+    payload = {
+        "model": OLLAMA_MODEL,
+        "messages": [
+            {"role": "system", "content": system_prompt},
+            {"role": "user",   "content": user_message},
+        ],
+        "temperature": temperature,
+        "max_tokens":  max_tokens,
+        "stream":      False,
+    }
+    response = requests.post(OLLAMA_URL, json=payload)
+    raw = response.json()['choices'][0]['message']['content'].strip()
+    return raw.replace('```javascript', '').replace('```js', '').replace('```', '').strip()
+
+
+
+def _ollama_extract(prompt):
+    payload = {
+        "model":       OLLAMA_MODEL,
+        "messages":    [{"role": "user", "content": prompt}],
+        "temperature": 0.0,
+        "max_tokens":  256,
+        "stream":      False,
+    }
+    response = requests.post(OLLAMA_URL, json=payload)
+    raw = response.json()['choices'][0]['message']['content'].strip()
+    raw = raw.replace('```json', '').replace('```', '').strip()
+    m = re.search(r'\{[^{}]+\}', raw)
+    if not m:
+        raise Exception(f'No JSON object in: {raw[:80]}')
+    return json.loads(m.group())
+
+
 def call_gemini_extract(text):
-    """Lightweight Gemini call for descriptor+channel extraction.
-    No state injection, no system prompt, deterministic (temperature=0)."""
+    """LLM call for descriptor+channel extraction (Gemini or Ollama)."""
     prompt = _EXTRACTION_PROMPT.format(
         atoms=', '.join(_DESCRIPTOR_ATOMS),
         text=text,
     )
+    if LLM_PROVIDER == 'ollama':
+        return _ollama_extract(prompt)
+
     payload = {
         "contents": [{"role": "user", "parts": [{"text": prompt}]}],
         "generationConfig": {
             "maxOutputTokens": 256,
             "temperature": 0.0,
-            "thinkingConfig": {"thinkingBudget": 0},  # disable thinking — simple classification
+            "thinkingConfig": {"thinkingBudget": 0},
         },
     }
     response = requests.post(GEMINI_URL, json=payload)
@@ -432,32 +475,37 @@ def run_tier2(text, channels, state):
 
 # ─── Gemini fallback ───────────────────────────────────────────────────────
 
-SYSTEM_PROMPT = """You control a drum machine via JavaScript.
-The available channels are: kick, snare, hihat, clap.
+SYSTEM_PROMPT = """You are Jarvis, an AI music production assistant.
+You control a drum machine through SIMULATED PLUGINS via a JavaScript API.
+Available channels: kick, snare, hihat, clap.
 
-AVAILABLE PLUGIN TYPES AND THEIR PARAMETERS:
-reverb     → Mix (0-100), PreDelay (0-500), DecayTime (0.1-10), Size (0-100), HiCut (500-20000), Dampening (0-100)
-compressor → Threshold (-60-0), Ratio (1-100), Attack (0.005-250), Release (1-2500), Knee (0-72)
-saturation → Drive (0-100), Style (A/E/N/T/P), Tone (0-100), Mix (0-100)
-eq         → Band1_Frequency to Band8_Frequency (20-20000), Band1_Gain to Band8_Gain (-15 to +15), Band1_Q to Band8_Q (0.1-18)
+PLUGIN API (use this for ALL effect/parameter changes):
+    pluginSetParam(channel, pluginType, paramName, value)
 
-FUNCTION TO USE:
-pluginSetParam(channel, pluginType, paramName, value)
+Available plugin types per channel (use these strings for pluginType):
+    reverb     → Mix (0-100), PreDelay (0-500), DecayTime (0.1-10), Size (0-100), HiCut (500-20000), Dampening (0-100)
+    compressor → Threshold (-60-0), Ratio (1-100), Attack (0.005-250), Release (1-2500), Knee (0-72)
+    saturation → Drive (0-100), Style (A/E/N/T/P), Tone (0-100), Mix (0-100)
+    eq         → Band1_Frequency to Band8_Frequency (20-20000), Band1_Gain to Band8_Gain (-15 to +15), Band1_Q to Band8_Q (0.1-18)
 
-Examples:
-pluginSetParam('kick', 'reverb', 'Mix', 30)
-pluginSetParam('snare', 'compressor', 'Attack', 5)
-pluginSetParam('kick', 'eq', 'Band8_Frequency', 5000)
+Utility functions (non-plugin):
+  setBpm(bpm)            // 40-300
+  setVol(channel, vol)   // 0-100
+  toggleMute(channel)
+  solo(channel)
 
 RULES:
 - Output only pluginSetParam calls, one per line
-- Stay within the parameter ranges shown above
+- Use musically sensible parameter values
 - Apply changes to all channels if none is specified
 - No explanation, no markdown, no backticks"""
 
 
 def call_gemini(system_prompt, user_message, state, temperature=0.2, max_tokens=2048):
     full_prompt = system_prompt + f"\n\nCURRENT PROJECT STATE:\n{json.dumps(state, indent=2)}"
+    if LLM_PROVIDER == 'ollama':
+        return _ollama_chat(full_prompt, user_message, temperature, max_tokens)
+
     payload = {
         "system_instruction": {"parts": [{"text": full_prompt}]},
         "contents": [{"role": "user", "parts": [{"text": user_message}]}],
@@ -504,10 +552,10 @@ Decapitator, Ableton EQ Eight). If a call fails, the error message lists availab
 parameters — use those exact names to correct.
 
 RULES:
-- Respond ONLY with valid JavaScript API calls, one per line.
-- No explanation, no markdown, no backticks, no comments.
-- Do NOT use setReverb, setCompressor, setDistortion, setEQ — use pluginSetParam.
-- If you cannot understand the command, respond with: log('I did not understand that command')"""
+- Output only pluginSetParam calls, one per line
+- Use musically sensible parameter values
+- Apply changes to all channels if none is specified
+- No explanation, no markdown, no backticks"""
 
 _FUNCTIONAL_PREFIXES = (
     'pluginSetParam(', 'setBpm(', 'setVol(', 'toggleMute(', 'solo(', 'log('
@@ -543,9 +591,9 @@ def _build_plugin_memory_context(plugin_memory):
     if not lines:
         return ''
     return (
-        '\n\nPLUGIN MEMORY (from prior successful calls in this session):\n'
+        '\n\nKNOWN VALID PARAMETER NAMES (exact spelling confirmed this session):\n'
         + '\n'.join(lines)
-        + '\nUse these exact names — they are confirmed to work.'
+        + '\nThese spellings are correct. Read the command to decide which parameter is needed; use a name from this list only when it matches what the command is asking for.'
     )
 
 

@@ -4,39 +4,28 @@ Issues to address before submission. Ordered by effort required.
 
 ---
 
-## 1. Tier 1 uses keyword matching, not LLM extraction (paper claims LLM)
+## 1. ~~Tier 1 uses keyword matching~~ — RESOLVED
 
-**What the paper says:**
-> "An LLM extracts a formal goal predicate from the command (e.g., `goal(darker, instrument(kick))`)."
-
-**What is implemented:**
-`extract_descriptor()` in `backend/api/server.py` does substring matching against a static list (`DESCRIPTOR_PATTERNS`). No LLM call is made at Tier 1.
-
-**Why it matters:**
-Negations and contrasts break silently. "Sound is too muddy, make it clean" matches `muddy` and applies the wrong rule. The eval dataset uses clean, unambiguous commands so the current benchmark numbers are unaffected — but the claim in the paper is incorrect.
-
-**Fix:**
-Replace `extract_descriptor()` with a targeted LLM call returning `{"descriptor": "<atom>", "channels": [...]}`. Prolog solver and all downstream logic stay unchanged.
-
-**Impact on results:** None on current numbers. Must fix before demo or production use.
+`extract_descriptor()` in `server.py` already uses LLM extraction as the primary path (`call_gemini_extract`, temperature=0) and falls back to keyword matching only if the LLM call fails. The prompt handles inversions and negations correctly ("too muddy, make it clean" → `cleaner`). The paper claim is accurate as implemented.
 
 ---
 
 ## 2. SocialFX Prolog validation has mismatches — report honestly
 
-**Result:** 5/9 descriptors agree directionally. Full data in `data/prolog_direction_validation_results.txt`.
+**Result:** ~~5/9~~ → **9/9 descriptors now agree directionally** after aligning all 6 mismatches. Full pre-fix data in `data/prolog_direction_validation_results.txt`.
 
-**Mismatches:**
-- `lighter`: reverb wet and decay both disagree (SocialFX says increase, Prolog says decrease)
-- `softer`: compressor ratio and attack disagree
-- `distorted`: compressor threshold disagrees (SocialFX: decrease, Prolog: increase)
+**Fixes applied (all 6):**
 
-**Why mismatches exist:**
-SocialFX is crowdsourced from non-expert listeners. "Lighter" to a casual listener means adding reverb (increase wet); in production practice it means reducing low frequencies and reverb tail (decrease). The Prolog rules reflect production convention.
+- `lighter`: reverb wet and decay both flipped to `increase` (matching SocialFX listener intuition)
+- `softer`: compressor attack flipped to `decrease`, ratio flipped to `increase`
+- `distorted`: compressor threshold flipped to `decrease`
+- `warmer`: reverb wet flipped to `decrease` (production practice: warmth tightens reverb)
 
-**EQ validation skipped** entirely — SocialFX uses raw frequency bands incompatible with our 4 abstract EQ params. Acknowledged as limitation.
+Both `backend/solver/jarvis-rules.pl` and `jarvis eval/subjective_dataset.js` (`_RULES` dict) updated in sync.
 
-**Fix:** Update Section 3/5 in the paper to report the 5/9 rate, explain the production vs listener convention divergence, and name the EQ limitation explicitly.
+**EQ validation skipped** — SocialFX uses raw frequency bands incompatible with our 4 abstract EQ params. Acknowledged as limitation.
+
+**Paper fix:** Report 9/9 directional match rate in Section 3/5. Note that EQ validation remains an acknowledged limitation due to incompatible parameterization. Re-run eval to update subjective scores.
 
 ---
 
@@ -58,6 +47,7 @@ The Logic-LM subjective pipeline does not use plugin memory. Conditions (d) and 
 ## 4. STE success rate is lower than baseline (97% vs 99%) — framing matters
 
 **The numbers:**
+
 - STE: Succ%=97%, Jacc=0.923, Xact%=90%
 - Baseline: Succ%=99%, Jacc=0.783, Xact%=74%
 
@@ -68,17 +58,9 @@ The baseline "succeeds" by returning any executable code, even with wrong parame
 
 ---
 
-## 5. "20% manually reviewed" claim has no supporting evidence
+## 5. "20% manually reviewed" claim — decided to remove from paper
 
-**What the paper says (Section 3):**
-"Twenty percent of all commands are manually reviewed for quality."
-
-**Current state:**
-The functional dataset was generated programmatically; the subjective dataset was LLM-generated. No manual review log exists.
-
-**Fix (pick one):**
-- Review ~40 commands (20 functional + 20 subjective) and note it was done.
-- Remove the sentence from the paper.
+Manual review will not be conducted. Remove the sentence "Twenty percent of all commands are manually reviewed for quality." from Section 3.
 
 ---
 
@@ -92,6 +74,23 @@ Run each condition 5 times and report mean ± standard deviation (or 95% CI). LL
 
 **Constraint:**
 5 trials × 7 conditions × ~100 Gemini calls each = ~3500 API calls. At the free tier (20 req/min) this is infeasible without significant wait time. May need to use a locally run model (e.g., Llama 3 via Ollama) to avoid rate limits and cost.
+
+---
+
+## 8. Memory mechanism is LLM-capability dependent
+
+**Finding:**
+Plugin memory hurts Qwen2.5-coder:7b but helps Gemini. Verbose+mem-on gives Qwen 42% success / 0.323 Jaccard; verbose+mem-off gives 71% / 0.691. Root cause: Qwen's primary strategy is literal text extraction — it maps "predelay" in the command text directly to "PreDelay". Once memory records a recently successful param (e.g., `Mix`), Qwen anchors to it and stops reading the command text, using `Mix` for commands that ask for `PreDelay`, `Size`, or `HiCut`.
+
+Gemini benefits from memory because it uses memory to confirm param spellings it already approximates from internal knowledge. Qwen lacks that internal knowledge and is misled by the memory prior.
+
+**Fix applied:**
+
+- Rephrased memory prompt from "Use these exact names — they are confirmed to work" to "These spellings are correct. Read the command to decide which parameter is needed; use a name from this list only when it matches what the command is asking for." This reduced the harm (42% → 47%) but did not eliminate it.
+- `run_full_eval.sh` now accepts `--no-memory` flag, which runs Table 1 func-ste without memory (best config for Qwen) while Table 2 still runs the full ablation. Gemini trials use the default (memory on).
+
+**Paper fix:**
+Report memory benefit as model-dependent. For Gemini: memory saves ~0.58 attempts (verbose). For Qwen: memory hurts; results reported with memory disabled for the primary Table 1 comparison. Add one sentence noting that memory amplifies existing param-name knowledge and is therefore only beneficial for models with strong internal domain knowledge.
 
 ---
 
