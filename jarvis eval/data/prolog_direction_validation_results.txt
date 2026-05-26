@@ -1,0 +1,62 @@
+descriptor     | effect       | param      | SocialFX dir | Prolog dir | match
+──────────────────────────────────────────────────────────────────────────────
+darker         | reverb       | wet        | increase     | increase   | ✓
+               | reverb       | decay      | increase     | increase   | ✓
+warmer         | compression  | threshold  | decrease     | —          | n/a
+               | compression  | ratio      | increase     | —          | n/a
+               | compression  | attack     | decrease     | —          | n/a
+               | compression  | release    | decrease     | —          | n/a
+               | reverb       | wet        | decrease     | increase   | ✗
+               | reverb       | decay      | increase     | —          | n/a
+lighter        | reverb       | wet        | increase     | decrease   | ✗
+               | reverb       | decay      | increase     | decrease   | ✗
+softer         | compression  | threshold  | decrease     | —          | n/a
+               | compression  | ratio      | increase     | decrease   | ✗
+               | compression  | attack     | decrease     | increase   | ✗
+               | compression  | release    | decrease     | —          | n/a
+               | reverb       | wet        | increase     | increase   | ✓
+               | reverb       | decay      | increase     | —          | n/a
+louder         | compression  | threshold  | decrease     | —          | n/a
+               | compression  | ratio      | increase     | —          | n/a
+               | compression  | attack     | increase     | —          | n/a
+               | compression  | release    | decrease     | —          | n/a
+               | reverb       | wet        | increase     | —          | n/a
+               | reverb       | decay      | increase     | —          | n/a
+quieter        | compression  | threshold  | decrease     | —          | n/a
+               | compression  | ratio      | increase     | —          | n/a
+               | compression  | attack     | decrease     | —          | n/a
+               | compression  | release    | decrease     | —          | n/a
+               | reverb       | wet        | increase     | —          | n/a
+               | reverb       | decay      | increase     | —          | n/a
+crispy         | reverb       | wet        | increase     | —          | n/a
+               | reverb       | decay      | increase     | —          | n/a
+distorted      | compression  | threshold  | decrease     | increase   | ✗
+               | compression  | ratio      | increase     | increase   | ✓
+               | compression  | attack     | increase     | —          | n/a
+               | compression  | release    | decrease     | —          | n/a
+               | reverb       | wet        | increase     | —          | n/a
+               | reverb       | decay      | increase     | —          | n/a
+muddy          | reverb       | wet        | increase     | increase   | ✓
+               | reverb       | decay      | increase     | increase   | ✓
+noisy          | compression  | threshold  | decrease     | —          | n/a
+               | compression  | ratio      | increase     | —          | n/a
+               | compression  | attack     | increase     | —          | n/a
+               | compression  | release    | decrease     | —          | n/a
+               | reverb       | wet        | increase     | increase   | ✓
+               | reverb       | decay      | increase     | —          | n/a
+spacious       | compression  | threshold  | decrease     | —          | n/a
+               | compression  | ratio      | increase     | —          | n/a
+               | compression  | attack     | increase     | —          | n/a
+               | compression  | release    | decrease     | —          | n/a
+               | reverb       | wet        | increase     | increase   | ✓
+               | reverb       | decay      | increase     | increase   | ✓
+slower         | reverb       | wet        | increase     | —          | n/a
+               | reverb       | decay      | increase     | —          | n/a
+boomy          | reverb       | wet        | increase     | —          | n/a
+               | reverb       | decay      | increase     | increase   | ✓
+
+Directional match rate: 5/9 descriptors (all comparable params agree)
+  4 descriptor(s) had no Prolog rule for SocialFX-comparable params (not counted as match or mismatch)
+
+Note: EQ validation skipped — SocialFX uses 40 raw frequency bands,
+      incompatible with our 4 abstract EQ params. Acknowledged as limitation.
