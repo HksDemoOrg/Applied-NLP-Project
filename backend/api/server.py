@@ -713,10 +713,10 @@ PLUGIN API (use this for ALL effect/parameter changes):
     pluginSetParam(channel, pluginType, paramName, value)
 
 Available plugin types per channel (use these strings for pluginType):
-    reverb     → Mix (0-100), PreDelay (0-500), DecayTime (0.1-10), Size (0-100), HiCut (500-20000), Dampening (0-100)
-    compressor → Threshold (-60-0), Ratio (1-100), Attack (0.005-250), Release (1-2500), Knee (0-72)
-    saturation → Drive (0-100), Style (A/E/N/T/P), Tone (0-100), Mix (0-100)
-    eq         → Band1_Frequency to Band8_Frequency (20-20000), Band1_Gain to Band8_Gain (-15 to +15), Band1_Q to Band8_Q (0.1-18)
+  "reverb"     — a ValhallaRoom-style studio reverb
+  "compressor" — a FabFilter Pro-C-style dynamics compressor
+  "saturation" — a Decapitator-style analog saturation unit
+  "eq"         — an Ableton EQ Eight-style 8-band parametric EQ
 
 Utility functions (non-plugin):
   setBpm(bpm)            // 40-300
