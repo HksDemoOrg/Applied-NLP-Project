@@ -27,7 +27,7 @@ const path = require('path');
 const { buildContext }                          = require('./eval-loader');
 const { SESSIONS }                              = require('./dataset');
 const { SUBJECTIVE_SESSIONS }                   = require('./subjective_dataset');
-const { scoreCommand, aggregate, attemptsByPosition } = require('./score');
+const { scoreCommand, aggregate, attemptsByPosition, extractCalls } = require('./score');
 const { scoreSubjective, aggregateSubjective }  = require('./score_subjective');
 
 const PATHS = {
@@ -49,6 +49,7 @@ function parseArgs(argv) {
     noMemory:    false,
     discovery:   'verbose',
     src:         path.join(__dirname, '..', 'frontend'),
+    verbose:     false,
   };
   for (let i = 2; i < argv.length; i++) {
     const a = argv[i], next = argv[i + 1];
@@ -60,6 +61,7 @@ function parseArgs(argv) {
     else if (a === '--no-memory')     { args.noMemory    = true;                }
     else if (a === '--discovery')     { args.discovery   = next;           i++; }
     else if (a === '--src')           { args.src         = next;           i++; }
+    else if (a === '--verbose')       { args.verbose     = true;                }
     else if (a === '--help' || a === '-h') { printHelp(); process.exit(0); }
     else { console.error(`Unknown flag: ${a}`); printHelp(); process.exit(1); }
   }
@@ -105,7 +107,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 // ─── Functional runners ───────────────────────────────────────────────────────
 
-async function runFunctionalSte(cmd, backendUrl, handles) {
+async function runFunctionalSte(cmd, backendUrl, handles, verbose = false) {
   const MAX_ATTEMPTS = 3;
   let attempt = 0, executionError = null, previousCalls = null, lastCode = '';
 
@@ -115,6 +117,11 @@ async function runFunctionalSte(cmd, backendUrl, handles) {
       body.execution_error = executionError;
       body.previous_calls  = previousCalls;
     }
+
+    if (verbose) {
+      console.log(`\n  [att${attempt}] MEMORY: ${JSON.stringify(handles.pluginMemory.data)}`);
+    }
+
     let data;
     try {
       data = await backendPost(backendUrl + '/functional', body);
@@ -124,25 +131,41 @@ async function runFunctionalSte(cmd, backendUrl, handles) {
     if (data.status !== 'ok' || !data.calls?.length) {
       return { ok: false, code: lastCode, attempts: attempt + 1, error: data.message || 'backend failed' };
     }
-    lastCode = data.calls.join('\n');
+
+    if (verbose) {
+      console.log(`  [att${attempt}] LLM → ${data.calls.join(' | ')}`);
+    }
+
+    lastCode = handles.sanitizeCode(data.calls.join('\n'));
     const execResult = handles.executeCode(lastCode);
     if (execResult.ok) return { ok: true, code: lastCode, attempts: attempt + 1, error: null };
+
+    const execError = execResult.error || 'execution failed';
+    if (verbose) {
+      console.log(`  [att${attempt}] EXEC ERROR: ${execError}`);
+    }
+
+    handles.pluginMemory.harvestSchemaFromError?.(execError);
+    const badParam = execError.match(/Unknown parameter '([^']+)'/);
+    if (badParam) {
+      const pluginName = handles.pluginMemory.extractPluginFromError?.(execError);
+      if (pluginName) handles.pluginMemory.recordFailure(pluginName, badParam[1], 'not a valid parameter');
+    }
     previousCalls  = data.calls;
-    executionError = execResult.error || 'execution failed';
+    executionError = execError;
     attempt++;
   }
   return { ok: false, code: lastCode, attempts: attempt, error: 'max retries exceeded' };
 }
 
-async function runFunctionalBaseline(cmd, backendUrl) {
+async function runFunctionalBaseline(cmd, backendUrl, handles) {
   try {
     const data = await backendPost(backendUrl + '/command-baseline', { text: cmd, state: {} });
-    const code = (data.calls || []).join('\n');
-    return {
-      ok:       data.status === 'ok' && (data.calls?.length > 0),
-      code,     attempts: 1,
-      error:    data.status !== 'ok' ? (data.message || 'backend failed') : null,
-    };
+    if (data.status !== 'ok' || !data.calls?.length)
+      return { ok: false, code: '', attempts: 1, error: data.message || 'backend failed' };
+    const code = handles.sanitizeCode((data.calls || []).join('\n'));
+    const execResult = handles.executeCode(code);
+    return { ok: execResult.ok, code, attempts: 1, error: execResult.error || null };
   } catch (err) {
     return { ok: false, code: '', attempts: 1, error: 'network: ' + err.message };
   }
@@ -194,9 +217,10 @@ async function main() {
         const gt     = SESSIONS[s][p];
         const tStart = Date.now();
 
+        if (args.verbose) process.stdout.write(`\n▶ ${gt.cmd}\n`);
         const run = args.path === 'func-ste'
-          ? await runFunctionalSte(gt.cmd, args.backend, handles)
-          : await runFunctionalBaseline(gt.cmd, args.backend);
+          ? await runFunctionalSte(gt.cmd, args.backend, handles, args.verbose)
+          : await runFunctionalBaseline(gt.cmd, args.backend, handles);
 
         const scored      = scoreCommand(run, gt);
         scored.session    = s;

@@ -1,0 +1,115 @@
+{
+  "plugins": {
+    "reverb": {
+      "confirmed": [
+        "Mix",
+        "DecayTime",
+        "PreDelay"
+      ],
+      "rejected": [
+        "wetness",
+        "tail",
+        "snare",
+        "kick",
+        "hihat",
+        "clap",
+        "DelayTime"
+      ],
+      "patterns": [
+        "Parameters are case-sensitive and may require specific names.",
+        "channel names must be correctly spelled and exist",
+        "pre-delay might be related to the 'Mix' parameter",
+        "parameter names are case-sensitive and may require specific formatting",
+        "Parameters are case-sensitive and use camelCase.",
+        "parameter names follow a case-sensitive convention",
+        "parameter names follow a case-sensitive format with words separated by underscores.",
+        "parameter names follow a case-sensitive format and are specific to the plugin type.",
+        "parameter names follow a 'param1', 'param2' format without spaces or special characters",
+        "parameters are case-sensitive and use camelCase",
+        "parameter names may require correction or clarification based on the plugin's actual parameter set.",
+        "parameter names follow a case-sensitive format",
+        "Parameters are case-sensitive and must be spelled exactly as listed.",
+        "parameter names follow a case-sensitive convention, with spaces replaced by camelCase",
+        "parameter names are case-sensitive and use camelCase convention"
+      ]
+    },
+    "compressor": {
+      "confirmed": [
+        "Ratio",
+        "Release",
+        "Attack",
+        "Threshold"
+      ],
+      "rejected": [
+        "Threshold",
+        "Attack",
+        "snare"
+      ],
+      "patterns": [
+        "Parameters are case-sensitive and use camelCase.",
+        "Channel names must be correctly referenced.",
+        "parameter names are case-sensitive and use camelCase",
+        "compressor parameters are named after their function or effect",
+        "Parameter names are case-sensitive and use camelCase.",
+        "Parameters are case-sensitive and must match exactly as listed in the plugin documentation.",
+        "Parameters are set using the format 'pluginSetParam(\"channel\", \"plugin\", \"param\", value)'. The parameter names are case-sensitive.",
+        "Channel names and parameter names must be correctly spelled.",
+        "compressor parameters are named using camelCase"
+      ]
+    },
+    "saturation": {
+      "confirmed": [
+        "Drive"
+      ],
+      "rejected": [
+        "saturation"
+      ],
+      "patterns": [
+        "param names are case-sensitive and use camelCase",
+        "parameter names are case-sensitive and use camelCase",
+        "Plugin names are singular and describe the effect applied.",
+        "The 'snare' channel is not defined.",
+        "parameters are case-sensitive and use camelCase"
+      ]
+    },
+    "eq": {
+      "confirmed": [
+        "Band1_Frequency",
+        "Band1_Gain"
+      ],
+      "rejected": [
+        "HighCut",
+        "Frequency",
+        "Band1_Frequency",
+        "Band1_Gain",
+        "Band1_Quality",
+        "LowCut",
+        "Gain",
+        "Q",
+        "Band2_Frequency",
+        "Band3_Frequency",
+        "Band4_Frequency",
+        "Band5_Frequency",
+        "Band6_Frequency",
+        "Band7_Frequency"
+      ],
+      "patterns": [
+        "Parameter names are case-sensitive and must match exactly.",
+        "Parameters are named with 'BandX_' prefix followed by the attribute (e.g., Frequency, Gain).",
+        "The EQ plugin uses 'BandX_Frequency' for controlling the frequency of each band.",
+        "Parameters should be checked against the plugin's documentation for correctness.",
+        "parameters are named with 'ParamName' convention",
+        "Parameter names follow a 'BandX_Parameter' format.",
+        "parameter names are case-sensitive and may require specific formatting",
+        "The plugin does not recognize the parameter names provided for EQ adjustments.",
+        "Parameters for EQ adjustments are prefixed with 'Band' followed by a number and then the parameter type.",
+        "parameter names follow a 'ParamName' convention",
+        "parameter names should match exactly as defined in the plugin documentation",
+        "The EQ plugin does not recognize the parameters 'LowCut', 'Band1_Frequency', 'Band2_Frequency', 'Band3_Frequency', 'Band4_Frequency', 'Band5_Frequency', 'Band6_Frequency', and 'Band7_Frequency'. The correct parameter to use is 'LowCut'.",
+        "param names follow a 'BandX_<Attribute>' format where X is the band number and Attribute is the parameter being adjusted",
+        "Parameters are organized into bands, with Band1 being the lowest frequency band.",
+        "parameter names follow a 'BandX_X' format where X can be Gain, Frequency, etc."
+      ]
+    }
+  }
+}

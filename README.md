@@ -27,11 +27,11 @@ User command
 Commands are classified in the browser (`classifyCommand()` in
 `frontend/llm.js`) and routed down one of two paths:
 
-- **Functional** (numbers / explicit parameters, e.g. *"set kick reverb wet to
-  25"*) → always goes **direct to Gemini** in the browser via the STE retry
+- **Functional** (numbers / explicit parameters, e.g. _"set kick reverb wet to
+  25"_) → always goes **direct to Gemini** in the browser via the STE retry
   loop, which guesses plugin parameter names and corrects itself from error
   messages.
-- **Subjective** (descriptors, e.g. *"make the snare gritty"*) → routed by the
+- **Subjective** (descriptors, e.g. _"make the snare gritty"_) → routed by the
   `USE_LOCAL_BACKEND` flag in `frontend/config.js`:
   - **on** → POST to the Flask backend, which runs the 3-tier Prolog/Gemini
     cascade and returns a full decision **trace**.
@@ -279,8 +279,8 @@ no stray error box.
   demo short-circuit. Optional follow-up: let the demo trigger bypass the gate
   so it's truly no-setup.
 - **Two regression checks were code-verified, not run** (no valid Gemini key in
-  that session): a real functional Gemini *success* chip (same shared render as
-  the verified backend success), and the *execution-error-stays-plain-grey* path
+  that session): a real functional Gemini _success_ chip (same shared render as
+  the verified backend success), and the _execution-error-stays-plain-grey_ path
   (Job A). Worth confirming live with a real key.
 
 ### Known / deferred

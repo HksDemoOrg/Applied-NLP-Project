@@ -129,5 +129,39 @@ async function initSynths() {
   synthsReady = true;
 }
 
+// ---- Code sanitizer ----
+// Qwen sometimes omits quotes around string args: pluginSetParam(kick, reverb, Mix, 40)
+// JS resolves 'kick' as a variable → ReferenceError. Auto-quote bare identifiers
+// in the first 3 args before execution so the error feedback is meaningful.
+function _sanitizePluginCalls(code) {
+  // Quote each of the first 3 args independently if they are bare identifiers.
+  function quoteIfBare(s) {
+    var t = s.trim();
+    if (/^['"`]/.test(t)) return s;   // already quoted
+    if (/^-?\d/.test(t) || t === 'true' || t === 'false' || t === 'null') return s;
+    return "'" + t + "'";
+  }
+  return code.replace(
+    /pluginSetParam\s*\(\s*([^)]+?)\s*\)/g,
+    function(match, inner) {
+      // Split only on top-level commas (not inside nested parens/brackets)
+      var parts = [], depth = 0, cur = '';
+      for (var i = 0; i < inner.length; i++) {
+        var c = inner[i];
+        if (c === '(' || c === '[') { depth++; cur += c; }
+        else if (c === ')' || c === ']') { depth--; cur += c; }
+        else if (c === ',' && depth === 0) { parts.push(cur); cur = ''; }
+        else { cur += c; }
+      }
+      parts.push(cur);
+      if (parts.length < 4) return match;
+      parts[0] = quoteIfBare(parts[0]);
+      parts[1] = quoteIfBare(parts[1]);
+      parts[2] = quoteIfBare(parts[2]);
+      return 'pluginSetParam(' + parts.join(',') + ')';
+    }
+  );
+}
+
 // ---- Console & timers from Node's globalThis ----
 // (already available in vm context if we pass them; see eval-loader.js)
