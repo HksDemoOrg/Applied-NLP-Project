@@ -473,6 +473,236 @@ def run_tier2(text, channels, state):
     return calls
 
 
+# ─── Logic-LM self-refinement (Pan et al. 2023) ───────────────────────────
+# When the symbolic solver returns nothing, feed the failure back to the LLM
+# to fix its formulation — not as a cue to switch strategy.
+
+MAX_REFINE = 2  # refinement iterations per tier (1-2 per paper)
+
+_TIER1_REFINE_PROMPT = (
+    "You extracted descriptor '{descriptor}' for this command, but the Prolog solver "
+    "returned no parameter modifications.\n\n"
+    'Command: "{text}"\n\n'
+    "Choose a DIFFERENT descriptor from the known list, or return null if none apply "
+    "(Tier 2 will then generate custom rules).\n\n"
+    "Known descriptors: {atoms}\n\n"
+    'Return ONLY valid JSON: {{"descriptor": "<atom_or_null>", "channels": [<channel_list>]}}\n'
+    "Available channels: kick, snare, hihat, clap"
+)
+
+_TIER2_INVALID_RULES_PROMPT = (
+    "You generated Prolog rules for this command, but some lines were rejected as invalid.\n\n"
+    'Command: "{text}"\n'
+    "Descriptor atom: {atom}\n\n"
+    "All generated lines:\n{generated}\n\n"
+    "Rejected lines (invalid syntax or unknown effect/param):\n{rejected}\n\n"
+    "Valid format: rule(atom, effect, param, direction, delta).\n"
+    "Valid (effect, param) pairs: reverb/wet, reverb/decay, compressor/attack, "
+    "compressor/release, compressor/ratio, compressor/threshold, eq/highCut, "
+    "eq/lowShelf, eq/midGain, eq/midFreq, channel/velocity, channel/volume, "
+    "channel/swing, global/bpm\n"
+    "Valid directions: increase | decrease | set_absolute\n"
+    "Delta must be a number.\n\n"
+    "Line 1: the atom ({atom}). Remaining lines: corrected rule/5 facts only. No explanation."
+)
+
+_TIER2_EMPTY_SOLVER_PROMPT = (
+    "You generated these Prolog rules — all syntactically valid — but the solver "
+    "returned no parameter modifications.\n\n"
+    'Command: "{text}"\n'
+    "Descriptor atom: {atom}\n\n"
+    "Rules that ran:\n{rules}\n\n"
+    "Likely causes: wrong effect/param for this command, or direction/delta with no "
+    "meaningful effect here. Rewrite rules that better match the command.\n\n"
+    "Line 1: the atom ({atom}). Remaining lines: rule/5 facts only. No explanation."
+)
+
+
+def _generate_tier2_raw(text):
+    """Like _generate_tier2_rules but also returns all generated lines before validation."""
+    raw   = call_gemini(TIER2_SYSTEM_PROMPT, text, {})
+    lines = [l.strip() for l in raw.strip().split('\n') if l.strip()]
+    if not lines:
+        return None, [], []
+    atom = lines[0].rstrip('.')
+    if not re.match(r'^[a-z][a-z0-9_]*$', atom):
+        return None, lines, []
+    all_rule_lines   = lines[1:]
+    valid_rule_lines = _validate_rules(all_rule_lines)
+    return atom, all_rule_lines, valid_rule_lines
+
+
+def _execute_asserted_rules(atom, rule_lines, channels, state):
+    """Assert rule_lines into Prolog, run apply_rules, clean up, return JS call strings."""
+    calls       = []
+    bpm_emitted = False
+
+    with _prolog_lock:
+        try:
+            for rule_line in rule_lines:
+                _prolog.assertz(rule_line.rstrip('.'))
+
+            for ch in channels:
+                for effect, param in ALL_EFFECTS_PARAMS:
+                    try:
+                        value = float(STATE_READERS[(effect, param)](state, ch))
+                    except Exception:
+                        value = 0.0
+                    _prolog.assertz(f'current_state({ch}, {effect}, {param}, {value})')
+                bpm_val = float(state.get('bpm', 120))
+                _prolog.assertz(f'current_state({ch}, global, bpm, {bpm_val})')
+
+            for ch in channels:
+                results = list(_prolog.query(f'apply_rules({atom}, {ch}, _, Mods)'))
+                if not results:
+                    continue
+                for mod_str in results[0]['Mods']:
+                    parsed = _parse_mod(mod_str)
+                    if not parsed:
+                        continue
+                    ch_out, effect, param, new_val = parsed
+                    key = (effect, param)
+                    if key in PROLOG_TO_PLUGIN:
+                        plugin_type, api_param, transform = PROLOG_TO_PLUGIN[key]
+                        api_val = transform(new_val) if transform else round(new_val, 4)
+                        calls.append(
+                            f"pluginSetParam('{ch_out}', '{plugin_type}', '{api_param}', {api_val})"
+                        )
+                    elif key in NON_PLUGIN_EFFECTS:
+                        if key == ('global', 'bpm'):
+                            if bpm_emitted:
+                                continue
+                            bpm_emitted = True
+                        calls.append(NON_PLUGIN_EFFECTS[key](ch_out, new_val))
+        finally:
+            try:
+                list(_prolog.query(f'retractall(rule({atom}, _, _, _, _))'))
+            except Exception:
+                pass
+            list(_prolog.query('retractall(current_state(_,_,_,_))'))
+
+    return calls
+
+
+def _run_tier1_refined(text, state, max_refine=MAX_REFINE):
+    """
+    Tier 1 with self-refinement: extract known descriptor → run Prolog.
+    If solver returns nothing, tell LLM which descriptor failed and ask for a
+    different one. Retries up to max_refine times.
+    Returns (calls, meta_dict) or (None, None).
+    """
+    descriptor, channels = extract_descriptor(text)
+    if not descriptor:
+        return None, None
+
+    tried = set()
+    for attempt in range(max_refine + 1):
+        if not descriptor or descriptor in tried:
+            break
+        tried.add(descriptor)
+
+        try:
+            calls = run_prolog_solver(descriptor, channels, state)
+        except Exception:
+            break
+
+        if calls:
+            return calls, {'descriptor': descriptor, 'tier1_refinements': attempt}
+
+        if attempt >= max_refine:
+            break
+
+        refine_prompt = _TIER1_REFINE_PROMPT.format(
+            descriptor=descriptor,
+            text=text,
+            atoms=', '.join(_DESCRIPTOR_ATOMS),
+        )
+        try:
+            raw = call_gemini('', refine_prompt, {}, temperature=0.0, max_tokens=200)
+            raw = raw.replace('```json', '').replace('```', '').strip()
+            m   = re.search(r'\{[^{}]+\}', raw)
+            if not m:
+                break
+            result   = json.loads(m.group())
+            new_desc = result.get('descriptor')
+            if not new_desc or new_desc in ('null', 'none', ''):
+                break
+            if new_desc not in set(_DESCRIPTOR_ATOMS):
+                break
+            descriptor = new_desc
+            new_ch     = [ch for ch in (result.get('channels') or []) if ch in CHANNELS]
+            channels   = new_ch or channels
+        except Exception:
+            break
+
+    return None, None
+
+
+def _run_tier2_refined(text, channels, state, max_refine=MAX_REFINE):
+    """
+    Tier 2 with self-refinement: generate rule/5 facts → validate → run Prolog.
+    If lines are invalid: show LLM which lines failed and why, regenerate.
+    If solver returns nothing despite valid rules: tell LLM and regenerate.
+    Retries up to max_refine times.
+    Returns (calls, meta_dict) or (None, None).
+    """
+    atom, all_lines, valid_lines = _generate_tier2_raw(text)
+    if not atom:
+        return None, None
+
+    for attempt in range(max_refine + 1):
+        rejected = [l for l in all_lines if l not in valid_lines]
+
+        if valid_lines:
+            try:
+                calls = _execute_asserted_rules(atom, valid_lines, channels, state)
+            except Exception:
+                return None, None
+            if calls:
+                return calls, {
+                    'atom':              atom,
+                    'tier2_refinements': attempt,
+                    'rules_generated':   len(all_lines),
+                    'rules_valid':       len(valid_lines),
+                }
+            refine_prompt = (
+                _TIER2_INVALID_RULES_PROMPT.format(
+                    text=text, atom=atom,
+                    generated='\n'.join(all_lines),
+                    rejected='\n'.join(rejected),
+                ) if rejected else
+                _TIER2_EMPTY_SOLVER_PROMPT.format(
+                    text=text, atom=atom,
+                    rules='\n'.join(valid_lines),
+                )
+            )
+        else:
+            refine_prompt = _TIER2_INVALID_RULES_PROMPT.format(
+                text=text, atom=atom,
+                generated='\n'.join(all_lines) if all_lines else '(none)',
+                rejected='\n'.join(all_lines) if all_lines else '(none)',
+            )
+
+        if attempt >= max_refine:
+            break
+
+        try:
+            raw        = call_gemini(TIER2_SYSTEM_PROMPT, refine_prompt, {})
+            lines      = [l.strip() for l in raw.strip().split('\n') if l.strip()]
+            if not lines:
+                break
+            new_atom = lines[0].rstrip('.')
+            if not re.match(r'^[a-z][a-z0-9_]*$', new_atom):
+                break
+            atom        = new_atom
+            all_lines   = lines[1:]
+            valid_lines = _validate_rules(all_lines)
+        except Exception:
+            break
+
+    return None, None
+
+
 # ─── Gemini fallback ───────────────────────────────────────────────────────
 
 SYSTEM_PROMPT = """You are Jarvis, an AI music production assistant.
@@ -497,6 +727,7 @@ Utility functions (non-plugin):
 RULES:
 - Output only pluginSetParam calls, one per line
 - Use musically sensible parameter values
+- Parameter names follow PascalCase convention (e.g. Mix, DecayTime, HiCut, PreDelay)
 - Apply changes to all channels if none is specified
 - No explanation, no markdown, no backticks"""
 
@@ -548,8 +779,9 @@ Utility functions (non-plugin):
 
 IMPORTANT: You do NOT know the exact parameter names for each plugin a priori.
 Guess reasonable names based on the named plugins (ValhallaRoom, FabFilter Pro-C,
-Decapitator, Ableton EQ Eight). If a call fails, the error message lists available
-parameters — use those exact names to correct.
+Decapitator, Ableton EQ Eight). Parameter names follow PascalCase convention
+(e.g. Mix, DecayTime, HiCut, PreDelay). If a call fails, the error message lists
+available parameters — use those exact names to correct.
 
 RULES:
 - Output only pluginSetParam calls, one per line
@@ -608,27 +840,22 @@ def handle_command():
     execution_error = data.get('execution_error')
     previous_calls  = data.get('previous_calls')
 
-    # Tier 1 — permanent Prolog rules (known descriptors)
-    # Tier 2 — LLM-generated temporary Prolog rules (unknown descriptors)
-    # Only on first attempt; execution-error retries go straight to Tier 3
+    # Tier 1/2 only on first attempt; execution-error retries go straight to Tier 3
     if not execution_error:
-        descriptor, channels = extract_descriptor(text)
-        if descriptor:
-            try:
-                calls = run_prolog_solver(descriptor, channels, state)
-                if calls:
-                    return jsonify({'status': 'ok', 'calls': calls, 'attempt': 1, 'tier': 1})
-            except Exception as e:
-                app.logger.warning(f'Prolog solver failed ({descriptor}): {e}')
-        else:
-            lower = text.lower().replace('hi-hat', 'hihat')
-            channels = [ch for ch in CHANNELS if ch in lower] or CHANNELS
-            try:
-                calls = run_tier2(text, channels, state)
-                if calls:
-                    return jsonify({'status': 'ok', 'calls': calls, 'attempt': 1, 'tier': 2})
-            except Exception as e:
-                app.logger.warning(f'Tier 2 failed: {e}')
+        # Tier 1: known descriptor → permanent Prolog rules (with self-refinement)
+        calls, meta = _run_tier1_refined(text, state)
+        if calls:
+            return jsonify({'status': 'ok', 'calls': calls, 'attempt': 1, 'tier': 1, **meta})
+
+        # Tier 2: LLM-generated temporary Prolog rules (with self-refinement)
+        lower    = text.lower().replace('hi-hat', 'hihat')
+        channels = [ch for ch in CHANNELS if ch in lower] or CHANNELS
+        try:
+            calls, meta = _run_tier2_refined(text, channels, state)
+            if calls:
+                return jsonify({'status': 'ok', 'calls': calls, 'attempt': 1, 'tier': 2, **meta})
+        except Exception as e:
+            app.logger.warning(f'Tier 2 refined failed: {e}')
 
     # Tier 3 — Gemini fallback
     MAX_RETRIES = 3

@@ -21,7 +21,6 @@ const PROD_FILES = [
   'plugin-memory.js',
   'plugins.js',
   'api.js',
-  'llm.js',
 ];
 
 function buildContext({ srcDir, discoveryMode = 'verbose', memoryEnabled = true }) {
@@ -48,49 +47,22 @@ function buildContext({ srcDir, discoveryMode = 'verbose', memoryEnabled = true 
     // Initialize plugins (audio.js's initSynths normally calls this)
     initPlugins();
 
-    // LLM-only baseline (Condition 5): one shot, no retry, no memory injection,
-    // no error feedback. Uses STE_SYSTEM_PROMPT so the prompt surface is the
-    // same as STE conditions — only the loop and memory are stripped.
-    async function runBaselineCommand(cmd) {
-      const url = geminiUrl();
-      if (!url) return { ok: false, error: 'No API key', code: '', attempts: 1 };
-      try {
-        const response = await fetch(url, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            system_instruction: { parts: [{ text: STE_SYSTEM_PROMPT }] },
-            contents: [{ role: 'user', parts: [{ text: cmd }] }],
-            generationConfig: { maxOutputTokens: 500, temperature: 0.1 },
-          }),
-        });
-        const data = await response.json();
-        if (data.error) return { ok: false, error: 'API: ' + data.error.message, code: '', attempts: 1 };
-        if (!data.candidates || !data.candidates[0]) {
-          return { ok: false, error: 'No candidates in response', code: '', attempts: 1 };
-        }
-        const rawCode = data.candidates[0].content.parts[0].text.trim();
-        const code = rawCode.replace(/^\`\`\`[a-z]*\\n?/i, '').replace(/\\n?\`\`\`$/i, '').trim();
-        const result = executeCode(code);
-        return { ok: result.ok, error: result.error || null, code, attempts: 1 };
-      } catch (err) {
-        return { ok: false, error: 'Request: ' + err.message, code: '', attempts: 1 };
-      }
-    }
+    // Wrap executeCode with the quote-sanitizer defined in eval-shims.js.
+    // Qwen sometimes omits quotes: pluginSetParam(kick, reverb, Mix, 40) →
+    // auto-quoted to pluginSetParam('kick', 'reverb', 'Mix', 40) before execution.
+    const _origExecuteCode = executeCode;
+    executeCode = function(codeString) {
+      return _origExecuteCode(_sanitizePluginCalls(codeString));
+    };
 
     // Expose handles for the Node runner
     globalThis.__handles__ = {
-      processFunctionalCmd,
-      processSubjectiveCmd,
-      runBaselineCommand,
-      classifyCommand,
       pluginMemory,
       projectState,
       executeCode,
+      sanitizeCode: _sanitizePluginCalls,
       buildApi,
       get STE_DISCOVERY_MODE() { return STE_DISCOVERY_MODE; },
-      get lastSteTrace() { return lastSteTrace; },
-      setDiscoveryMode,
       _resetState: function() {
         projectState.bpm = 120;
         bpm = 120;
