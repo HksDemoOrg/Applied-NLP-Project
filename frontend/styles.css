@@ -471,10 +471,76 @@
   .trace-attempt { border-left: 2px solid #222; padding: 6px 10px; margin-bottom: 8px; background: rgba(255,255,255,0.02); }
   .trace-attempt.ok { border-left-color: var(--green); }
   .trace-attempt.err { border-left-color: var(--red); }
-  .trace-attempt-n { color: #666; font-size: 9px; letter-spacing: 2px; margin-bottom: 3px; }
+  .trace-attempt-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+  .trace-attempt-n { color: #666; font-size: 9px; letter-spacing: 2px; }
+  /* Verdict chip — glowing pill mirroring the cascade's .tier-verdict colours */
+  .trace-verdict { font-size: 9px; font-weight: 600; letter-spacing: 1px; padding: 1px 7px; border-radius: 10px; border: 1px solid transparent; }
+  .trace-verdict-ok   { color: var(--green); border-color: var(--green); background: rgba(6,255,165,0.10);  box-shadow: 0 0 6px rgba(6,255,165,0.45); }
+  .trace-verdict-fail { color: var(--red);   border-color: var(--red);   background: rgba(255,68,68,0.10);  box-shadow: 0 0 6px rgba(255,68,68,0.45); }
+  .trace-verdict-pending { color: #888; border-color: #444; }
   .trace-code { color: #a8ff78; white-space: pre-wrap; font-size: 10px; margin: 2px 0; }
   .trace-err { color: var(--red); font-size: 10px; margin: 2px 0; }
   .trace-discovered { color: var(--yellow); font-size: 10px; margin: 2px 0; }
+
+  /* Tier cascade tree — Tier 1→2→3 decision trace, one per attempt */
+  .tier-cascade { margin: 8px 0 2px; padding-left: 4px; }
+  .tier-step { position: relative; padding: 0 0 10px 16px; border-left: 1px solid var(--border); }
+  .tier-step:last-child { border-left-color: transparent; }
+  .tier-step::before {
+    content: ''; position: absolute; left: -4px; top: 4px;
+    width: 7px; height: 7px; border-radius: 50%;
+    background: #333; border: 1px solid var(--border);
+  }
+  .tier-step.t-solved::before  { background: var(--green);  border-color: var(--green); box-shadow: 0 0 6px var(--green); }
+  .tier-step.t-miss::before    { background: #2a2a30; }
+  .tier-step.t-empty::before   { background: var(--orange); border-color: var(--orange); }
+  .tier-step.t-error::before   { background: var(--red);    border-color: var(--red); }
+  .tier-step.t-skipped::before { background: #1a1a1e; }
+
+  .tier-node { display: flex; align-items: center; gap: 8px; font-size: 9px; letter-spacing: 1px; }
+  .tier-num { color: #888; font-weight: 600; letter-spacing: 2px; }
+  .tier-label-txt { color: #666; flex: 1; }
+  .tier-verdict { font-weight: 600; letter-spacing: 1px; }
+  .t-solved  .tier-verdict { color: var(--green); }
+  .t-miss    .tier-verdict { color: #555; }
+  .t-empty   .tier-verdict { color: var(--orange); }
+  .t-error   .tier-verdict { color: var(--red); }
+  .t-skipped .tier-verdict { color: #444; }
+  .t-skipped .tier-label-txt, .t-skipped .tier-num { color: #3a3a3e; }
+
+  .tier-detail { margin-top: 4px; font-size: 10px; line-height: 1.6; }
+  .tc-note { color: #555; font-style: italic; }
+  .tc-errline { color: var(--red); }
+  .tc-apierr { margin: 3px 0; padding: 5px 8px; border-left: 2px solid var(--red); background: rgba(255,68,68,0.07); border-radius: 2px; }
+  .tc-apierr-head { color: var(--red); font-weight: 600; letter-spacing: 1px; font-size: 9px; }
+  .tc-apierr-msg { color: #b88; font-size: 9px; margin-top: 2px; line-height: 1.4; }
+  .tc-meta { color: #888; margin: 2px 0; }
+  .tc-atom { color: var(--lime); background: rgba(204,255,0,0.08); padding: 0 5px; border-radius: 3px; letter-spacing: 1px; }
+  .tc-sub { color: #555; font-size: 8px; letter-spacing: 2px; text-transform: uppercase; margin: 6px 0 2px; }
+  .tc-query { color: var(--purple); font-size: 10px; margin: 3px 0; white-space: pre-wrap; }
+  .tc-rule { color: #aaa; padding-left: 8px; }
+  .tc-rule.ok { color: #9fbf8f; }
+  .tc-rule.bad { color: #6a4a4a; text-decoration: line-through; }
+  .tc-dir { color: #666; }
+  .tc-why { color: var(--red); font-style: italic; text-decoration: none; margin-left: 4px; }
+  .tc-change { color: #999; padding-left: 8px; display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
+  .tc-chan { color: var(--lime); min-width: 38px; }
+  .tc-pp { color: #777; }
+  .tc-from { color: #777; }
+  .tc-to { color: #ddd; font-weight: 600; }
+  .tc-up { color: var(--green); }
+  .tc-down { color: var(--orange); }
+  .tc-set { color: #888; }
+
+  /* TEMP mic-detection debug meter — remove once focused-mode detection is tuned */
+  .mic-meter { margin-top: 14px; }
+  .mic-meter-label { font-family: 'DM Mono'; font-size: 9px; color: #555; letter-spacing: 2px; margin-bottom: 5px; }
+  .mic-meter-tag { color: var(--orange); border: 1px solid var(--orange); border-radius: 3px; padding: 0 4px; font-size: 8px; margin-left: 4px; }
+  .mic-meter-track { position: relative; height: 10px; background: #0a0a0c; border: 1px solid var(--border); border-radius: 5px; overflow: hidden; }
+  .mic-meter-track::after { content: ''; position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: #777; }
+  .mic-meter-bar { height: 100%; width: 0%; background: var(--orange); transition: width 0.05s linear; }
+  .mic-meter-val { font-family: 'DM Mono'; font-size: 9px; color: #777; margin-top: 4px; letter-spacing: 1px; }
+  #micMeter.fired .mic-meter-track { box-shadow: 0 0 8px var(--lime); border-color: var(--lime); }
 
   /* Plugin memory panel */
   .memory-area { flex: 1; overflow-y: auto; padding: 12px 16px; font-family: 'DM Mono'; font-size: 11px; line-height: 1.7; }

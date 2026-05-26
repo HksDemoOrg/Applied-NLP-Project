@@ -1,6 +1,11 @@
 # Jarvis — Natural Language Drum Machine Control
 
-Jarvis is a natural language interface for a browser-based drum machine. It translates spoken or typed commands into plugin parameter calls using a hybrid neuro-symbolic pipeline: a 3-tier architecture combining Prolog rules, LLM-generated logic, and an LLM fallback, plus a Structured Tool Execution (STE) path for precise functional control.
+Jarvis turns natural-language production commands ("make the snare gritty",
+"set kick reverb wet to 25") into concrete changes on a browser-based drum
+machine. It pairs a large language model with a symbolic (Prolog) reasoner so
+that subjective requests are resolved through an inspectable **Tier 1 → 2 → 3
+cascade** rather than an opaque single LLM call, plus a **Structured Tool
+Execution (STE)** path for precise functional control.
 
 ---
 
@@ -18,6 +23,29 @@ User command
           Tier 2: LLM → Prolog  (novel descriptors, e.g. "hollow", "smooth")
           Tier 3: LLM fallback  (direct generation when Prolog fails)
 ```
+
+Commands are classified in the browser (`classifyCommand()` in
+`frontend/llm.js`) and routed down one of two paths:
+
+- **Functional** (numbers / explicit parameters, e.g. _"set kick reverb wet to
+  25"_) → always goes **direct to Gemini** in the browser via the STE retry
+  loop, which guesses plugin parameter names and corrects itself from error
+  messages.
+- **Subjective** (descriptors, e.g. _"make the snare gritty"_) → routed by the
+  `USE_LOCAL_BACKEND` flag in `frontend/config.js`:
+  - **on** → POST to the Flask backend, which runs the 3-tier Prolog/Gemini
+    cascade and returns a full decision **trace**.
+  - **off** → direct Gemini.
+
+The cascade trace (Tier 1 Prolog → Tier 2 LLM-coined rules validated by Prolog →
+Tier 3 free-form LLM) is the project's headline visualization, rendered in the
+**STE Trace** tab.
+
+## Stack
+
+- **Backend:** Python / Flask + `pyswip` (SWI-Prolog) + Gemini API
+- **Frontend:** Plain JS, browser globals via `<script>` tags — no build step,
+  no ES modules
 
 ---
 
@@ -59,26 +87,31 @@ LLM_PROVIDER=ollama
 Start the server:
 
 ```bash
-# Full server — all endpoints including STE-ReAct and ICL (recommended)
-python api/ste_react.py
-
-# Base server — original endpoints only (no ReAct/ICL/C6)
 python api/server.py
-
 # verify: curl http://localhost:5000/health
 ```
 
-For Qwen via Ollama:
+On Windows, prepend `C:\Program Files\swipl\bin` to `PATH` if `swipl` isn't
+found.
 
-```bash
-LLM_PROVIDER=ollama python api/ste_react.py
-```
+> **Note — two backend files.** `server.py` is the demo backend (the 3-tier
+> cascade + decision trace used by the frontend). `server_experiments.py` is an
+> archived copy of the experiment-optimized backend used to produce the
+> evaluation results below (adds a `/functional` STE endpoint, Ollama/Qwen
+> support, and an extraction prompt). The frontend runs against `server.py`.
 
 ---
 
 ## Frontend
 
-No build step required. Open `frontend/index.html` directly in a browser.
+No build step required. Open `frontend/index.html` directly, or serve it
+statically:
+
+```bash
+cd frontend && python -m http.server 8000   # open http://localhost:8000/index.html
+```
+
+Tests (plain Node, no runner): `node frontend/tests/<file>.js`.
 
 ---
 
@@ -121,67 +154,28 @@ Canonical mapping from natural-language descriptors to Prolog atoms. Reference w
 
 ## Evaluation
 
-### Step 1 — STE offline exploration (run once before any C6 eval)
+See [`jarvis eval/HOW_TO_RUN.md`](jarvis%20eval/HOW_TO_RUN.md) for full instructions.
 
-C6 (STE-ICL) requires a trajectory pool generated offline. Run this once — both
-Gemini and Qwen use the same pool at eval time.
-
-```bash
-# Backend must be running (ste_react.py)
-cd "jarvis eval"
-node generate_trajectories.js
-```
-
-This runs 15 sessions × 4 commands × up to 8 ReAct steps each (imagination →
-exploration → self-reflection). Takes ~30–60 min. Outputs:
-
-```
-jarvis eval/results/exploration/trajectories.json      # all episodes
-jarvis eval/results/exploration/long_term_memory.json  # accumulated param knowledge
-```
-
-After generation, restart the backend so it reloads `trajectories.json`:
-
-```bash
-# ste_react.py prints: "Loaded N successful trajectories for ICL exploitation"
-python api/ste_react.py
-```
-
-### Step 2 — Run all experiments
+Quick start (Gemini):
 
 ```bash
 cd "jarvis eval"
-
-# Gemini (backend: python api/ste_react.py)
-bash run_all_experiments.sh gemini_final 5
-
-# Qwen (backend: LLM_PROVIDER=ollama python api/ste_react.py)
-bash run_all_experiments.sh qwen_final 5
+bash run_full_eval.sh
 ```
 
-Each trial runs 10 conditions (Table 1 × 4 + Table 2 × 6) and writes results to
-`results/<model>/trial_<n>/`. Five trials takes ~3–4 hours per model.
-
-If you hit rate limits, increase the delay:
+Quick start (Qwen/Ollama — memory disabled, see Gap 8 in GAPS.md):
 
 ```bash
-bash run_all_experiments.sh gemini_final 5 1200   # 1.2s between calls
+cd "jarvis eval"
+bash run_full_eval.sh --no-memory
 ```
 
-**Conditions run per trial:**
+Multiple trials for confidence intervals:
 
-| Table | Condition | Description |
-|-------|-----------|-------------|
-| 1 | func-baseline | Pure LLM, functional dataset |
-| 1 | func-ste | STE retry loop, functional dataset |
-| 1 | subj-baseline | Pure LLM, subjective dataset |
-| 1 | subj-prolog | 3-tier Logic-LM, subjective dataset |
-| 2 | C1 | STE verbose discovery + memory on |
-| 2 | C2 | STE verbose discovery + memory off |
-| 2 | C3 | STE sparse discovery + memory on |
-| 2 | C4 | STE sparse discovery + memory off |
-| 2 | C5 | No STE (baseline) |
-| 2 | C6 | STE-ICL exploitation (requires Step 1) |
+```bash
+bash run_trials.sh 5 results/trials_gemini
+bash run_trials.sh 5 results/trials_qwen -- --no-memory
+```
 
 ---
 
@@ -190,34 +184,120 @@ bash run_all_experiments.sh gemini_final 5 1200   # 1.2s between calls
 ```
 backend/
   api/
-    server.py          # Flask server — 3-tier Logic-LM + STE endpoint
-    ste_react.py       # Extends server.py: ReAct loop, ICL, /imagine, /reflect
-    .env               # API keys (not committed)
+    server.py              # Demo backend — 3-tier pipeline + decision trace
+    server_experiments.py  # Archived eval backend — adds /functional STE endpoint, Ollama/Qwen
+    .env                   # API keys (not committed)
   solver/
-    jarvis-rules.pl    # Prolog rules for known descriptors
+    jarvis-rules.pl        # Prolog rules for known descriptors
   requirements.txt
 
 frontend/
-  index.html           # Entry point (open directly in browser)
-  *.js                 # Plugin, channel, and UI logic
+  index.html               # Entry point (open directly in browser)
+  *.js                     # Plugin, channel, and UI logic
+  tests/                   # Plain-Node test files
 
 jarvis eval/
-  dataset.js                  # Functional dataset (100 commands)
-  subjective_dataset.js       # Subjective dataset (100 commands)
-  generate_trajectories.js    # STE offline exploration (run once before C6)
-  run_all_experiments.sh      # Full eval: all conditions × N trials
-  run_path.js                 # Single-path runner (C1–C5, Table 1)
-  run_path_icl.js             # C6 runner (STE-ICL exploitation)
-  run_path_react.js           # ReAct variant runner
-  compare_dual_results.js     # Table 1 report
-  compare_results.js          # Table 2 report
-  compute_ci.js               # CI aggregation across trials
-  results/
-    exploration/              # Trajectory pool (generated by generate_trajectories.js)
-    gemini_final/             # Gemini eval results
-    qwen_final/               # Qwen eval results
+  dataset.js               # Functional dataset (100 commands)
+  subjective_dataset.js    # Subjective dataset (100 commands)
+  run_full_eval.sh         # Single full eval run (7 conditions)
+  run_trials.sh            # Multiple trials for CIs
+  run_path.js              # Single-path runner
+  compare_dual_results.js  # Table 1 report
+  compare_results.js       # Table 2 report
+  compute_ci.js            # CI aggregation across trials
+  HOW_TO_RUN.md            # Detailed eval instructions
+  GAPS.md                  # Implementation gap log
 
 data/
   descriptors/
     jarvis-descriptor-mappings.ts  # Descriptor → atom reference
 ```
+
+---
+
+## Changelog
+
+### STE trace polish (current session)
+
+Brings the functional/STE attempt cards up to the cascade's visual level.
+
+- **Functional-path API errors are now classified and rendered like the
+  cascade's.** Previously direct-Gemini errors were raw strings
+  (`"API: …"` / `"Request: …"`) shown as plain grey text; the classified red
+  box only existed on the backend path. Added in-browser classifiers
+  (`classifyGeminiHttpError`, `classifyGeminiThrow` in `llm.js`) that map a
+  Gemini failure to a `TIER_ERROR_LABEL` kind, and reused the cascade's
+  `renderTierError` so both paths draw the identical red box.
+  - `429 → rate_limit`, `503 → unavailable`, other 4xx/5xx → `api`,
+    thrown `AbortError → timeout`, other throws → `network`.
+- **AbortController timeout (30s) on the functional fetch** — it previously had
+  none and would hang indefinitely; aborts now classify as `timeout`.
+- **Verdict chips:** the `ATTEMPT n` header now shows a glowing green/red pill
+  (`✓ SUCCESS` / `✗ FAILED`) mirroring the cascade's `tier-verdict`, instead of
+  flat grey text.
+- **Functional-path demo seam:** typing `demo fn rate`, `demo fn unavailable`,
+  `demo fn api`, `demo fn timeout`, or `demo fn net` injects a realistic failure
+  at the network boundary and runs the **real** classifier (the wire is skipped,
+  so no quota is burned). `quota` is intentionally demoed on the cascade path
+  only, where real classification can produce it.
+- **New test:** `frontend/tests/05_functional_error_classifier.js` (17
+  assertions over the classifiers, demo table, and routing premise).
+
+Verified in a real browser (Playwright): all five `demo fn` triggers render the
+correct label + red chip; a real invalid-key error flows through the production
+classifier to `⚠ API ERROR`; a backend Tier-1 command renders a green chip with
+no stray error box.
+
+### Logic-LM cascade + API-error display (previous session, included in this push)
+
+- **Logic-LM tier cascade trace + visualization** — backend emits a per-call
+  Tier 1→2→3 `trace`; frontend renders the decision tree (coined atom, accepted
+  / rejected rules, Prolog queries, from→to parameter changes).
+- **Explicit API-error display on the cascade path** + classified red box.
+- **Scripted demo seams (backend):** `glitchy` returns a canned Tier-2 proposal
+  so the rejected-rule veto fires reliably; typed triggers
+  `demo quota | ratelimit | timeout | unavailable` force a classified error on
+  the next Gemini call with no quota burned.
+- **Recording-restart timing fix** (rewind Transport on record start).
+- **Beatbox focused-mode detection rework** — committed as WIP, unverified for
+  the fast pattern.
+- Recovered the v0.8.17 batch (master-FX undo/save, slider-spam fix, velocity
+  fix), `.gitignore` fixes, and tracked the Node test suite + project commands.
+
+---
+
+## Outstanding work
+
+### From this session's verification
+
+- **Stray `Recording: ALL INSTRUMENTS` toast** overlaps the trace cards during
+  automated driving. Not caused by the STE changes (pre-existing toast/overlay,
+  possibly a focus/keyboard-shortcut artifact) — but if it can fire during a
+  live demo it would sit on top of the trace panel. Investigate.
+- **`demo fn` triggers require a key in `sessionStorage`** even though they
+  never call the API — the key-gate in `processFunctionalCmd` runs before the
+  demo short-circuit. Optional follow-up: let the demo trigger bypass the gate
+  so it's truly no-setup.
+- **Two regression checks were code-verified, not run** (no valid Gemini key in
+  that session): a real functional Gemini _success_ chip (same shared render as
+  the verified backend success), and the _execution-error-stays-plain-grey_ path
+  (Job A). Worth confirming live with a real key.
+
+### Known / deferred
+
+- **The subjective-direct-Gemini "twin" path** (`processSubjectiveCmd`) still
+  uses raw error strings. It only runs when `USE_LOCAL_BACKEND` is off, so it's
+  dormant in the current demo config; bring it to parity with the functional
+  classifier if that path is ever used.
+- **Beatbox fast-pattern detection is unverified** (WIP commit). May need a
+  rise-from-trailing-minimum onset rule rather than per-tick flux.
+- **TEMP debug tooling must be removed before shipping** — the mic-level meter
+  and `dumpMicTrace()` instrumentation in `frontend/audio.js`.
+- **Gemini free-tier rate limit (20 req/min)** — rapid commands can hit `429`.
+  Open decision: paid key vs. fewer calls.
+- **ALL-mode drum band classification** (drum misclassification) remains the
+  separate unsolved hard problem.
+- **Untracked-file coherence gap:** `frontend/library/`, `frontend/scripts/`,
+  `frontend/library.js`, `frontend/DEMO_SAFE_LIST.md`,
+  `frontend/HANDOFF_v0.8.17.md` are present locally and referenced by docs but
+  not tracked — a fresh clone would have dangling links. Decide what to track.

@@ -1,4 +1,9 @@
-node_modules/\n.env\ndist/
+HANDOFF.md
+node_modules/
+dist/
+__pycache__/
+*.pyc
 .env
 .codegraph/
 .venv/
+frontend/repomix-output.xml

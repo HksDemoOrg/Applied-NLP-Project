@@ -93,6 +93,14 @@ async function toggleRecord() {
     recordStart = Date.now();
     recordingPaused = false; // v0.8.5: fresh recording state
 
+    // v0.8.18: a fresh take must start at the timeline origin. triggerDrum
+    // timestamps hits via Tone.Transport.ticks whenever isPlaying is true, so
+    // if playback was left running (record → stop → PLAY → record again) the
+    // new take would punch in at the current loop position instead of t≈0.
+    // Rewind the Transport so the take records from the top regardless of
+    // branch. Leave it alone if a sequencer pattern owns the Transport.
+    if (!patternPlaying) Tone.Transport.position = 0;
+
     startPlayhead(TIMELINE_S, 'recording');
 
     document.getElementById('recordBtn').classList.add('recording');

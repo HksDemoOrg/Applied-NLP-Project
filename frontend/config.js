@@ -4,7 +4,7 @@
 // (clears on tab close; never committed to source)
 // ─────────────────────────────────────────────
 
-const GEMINI_MODEL = 'gemini-2.5-flash-lite';
+const GEMINI_MODEL = 'gemini-2.5-flash';
 
 function geminiUrl() {
   const key = sessionStorage.getItem('GEMINI_API_KEY');
@@ -63,9 +63,8 @@ function updateKeyBtn() {
 // the local Flask backend (mock or real) instead of direct Gemini.
 // When partner's real endpoint is up, just change LOGIC_LM_URL.
 // ─────────────────────────────────────────────
-const USE_LOCAL_BACKEND = false;
-const LOGIC_LM_URL    = 'http://localhost:5000/command';
-const FUNCTIONAL_URL  = 'http://localhost:5000/functional';
+const USE_LOCAL_BACKEND = true;
+const LOGIC_LM_URL = 'http://localhost:5000/command';
 
 // ─────────────────────────────────────────────
 // STE discovery mode — controls how much help the LLM gets in error messages.

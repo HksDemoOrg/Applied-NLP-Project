@@ -32,6 +32,65 @@ let _undoStack = [];
 let _redoStack = [];
 let _batchDepth = 0;
 
+// v0.8.17: master bus FX live on Tone nodes (masterCompressor / masterLimiter),
+// NOT in projectState. Without explicit capture, an LLM "tighten the kit"
+// command (which writes masterCompressor.threshold.value etc.) would only be
+// partially undoable — channel/plugin state would roll back, master FX would
+// stay at the new values. These helpers bridge that gap. Slider drags still
+// skip undo (no pushUndo in standalone setMasterCompressor) — that's
+// intentional, same as volume/BPM sliders, to avoid 30 snapshots per drag.
+function _captureMasterFx() {
+  if (typeof masterCompressor === 'undefined' || !masterCompressor) return null;
+  if (typeof masterLimiter === 'undefined' || !masterLimiter) return null;
+  return {
+    comp: {
+      threshold: masterCompressor.threshold.value,
+      ratio:     masterCompressor.ratio.value,
+      attack:    masterCompressor.attack.value,
+      release:   masterCompressor.release.value,
+      knee:      masterCompressor.knee.value,
+    },
+    lim: {
+      threshold: masterLimiter.threshold.value,
+    },
+  };
+}
+
+function _applyMasterFx(m) {
+  if (!m) return;
+  if (typeof masterCompressor !== 'undefined' && masterCompressor && m.comp) {
+    if (typeof m.comp.threshold === 'number') masterCompressor.threshold.value = m.comp.threshold;
+    if (typeof m.comp.ratio === 'number')     masterCompressor.ratio.value     = m.comp.ratio;
+    if (typeof m.comp.attack === 'number')    masterCompressor.attack.value    = m.comp.attack;
+    if (typeof m.comp.release === 'number')   masterCompressor.release.value   = m.comp.release;
+    if (typeof m.comp.knee === 'number')      masterCompressor.knee.value      = m.comp.knee;
+  }
+  if (typeof masterLimiter !== 'undefined' && masterLimiter && m.lim) {
+    if (typeof m.lim.threshold === 'number') masterLimiter.threshold.value = m.lim.threshold;
+  }
+  // Keep the MASTER popover sliders in sync if it's currently open (or about
+  // to be opened — the elements exist either way). Same treatment as the
+  // channel-volume sliders elsewhere in _applyState.
+  const ct = document.getElementById('masterCompThresh');
+  const ctv = document.getElementById('masterCompThreshVal');
+  if (ct && m.comp && typeof m.comp.threshold === 'number') {
+    ct.value = m.comp.threshold;
+    if (ctv) ctv.textContent = m.comp.threshold + ' dB';
+  }
+  const cr = document.getElementById('masterCompRatio');
+  const crv = document.getElementById('masterCompRatioVal');
+  if (cr && m.comp && typeof m.comp.ratio === 'number') {
+    cr.value = m.comp.ratio;
+    if (crv) crv.textContent = m.comp.ratio + ':1';
+  }
+  const lt = document.getElementById('masterLimThresh');
+  const ltv = document.getElementById('masterLimThreshVal');
+  if (lt && m.lim && typeof m.lim.threshold === 'number') {
+    lt.value = m.lim.threshold;
+    if (ltv) ltv.textContent = m.lim.threshold + ' dB';
+  }
+}
+
 function _captureState() {
   // Deep clone via JSON. Everything in scope here is plain data — no
   // circular refs, no DOM, no Tone instances.
@@ -40,6 +99,7 @@ function _captureState() {
     hitLog: hitLog,
     channels: projectState.channels,
     plugins: projectState.plugins || null,
+    master: _captureMasterFx(), // v0.8.17
   }));
 }
 
@@ -128,6 +188,11 @@ function _applyState(snap) {
       };
     });
   }
+
+  // v0.8.17: restore master FX node values + sync MASTER popover sliders.
+  // Tolerates older snapshots that didn't include a `master` field — they
+  // arrive as `master: undefined` and _applyMasterFx is a no-op.
+  if (snap.master) _applyMasterFx(snap.master);
 
   // If we're playing, push the new hitLog into the schedule so the change
   // is audible on the current loop iteration (same logic as addHit).

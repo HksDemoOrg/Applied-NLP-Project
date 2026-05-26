@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Jarvis — v0.8.16</title>
+<title>Jarvis — v0.8.17</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
 <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Mono:wght@400;500&family=Barlow:wght@500;700;900&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="styles.css">
@@ -13,7 +13,7 @@
 <!-- Topbar -->
 <div class="topbar">
   <div class="logo">JARVIS</div>
-  <div class="version">V0.8.16</div>
+  <div class="version">V0.8.17</div>
   <div class="spacer"></div>
   <button class="transport-btn" id="keyBtn" onclick="manageKey()" title="Set/clear Gemini API key" style="width:auto;padding:0 10px;font-family:'DM Mono';font-size:9px;letter-spacing:2px;">🔑 KEY</button>
   <div class="status-dot" id="statusDot"></div>
@@ -138,6 +138,12 @@
         <span class="vol-label">BPM</span>
         <input type="range" id="bpmSlider" class="vol-slider" min="60" max="200" value="120" oninput="setBpm(this.value)">
         <span class="vol-val" id="bpmVal">120</span>
+      </div>
+      <!-- TEMP debug meter for calibrating mic detection — remove once tuned -->
+      <div id="micMeter" class="mic-meter">
+        <div class="mic-meter-label">MIC LEVEL <span class="mic-meter-tag">debug</span></div>
+        <div class="mic-meter-track"><div id="micMeterBar" class="mic-meter-bar"></div></div>
+        <div id="micMeterVal" class="mic-meter-val">—</div>
       </div>
     </div>
 

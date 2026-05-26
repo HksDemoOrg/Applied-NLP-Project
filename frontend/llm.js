@@ -94,7 +94,9 @@ function routeCmd(cmd) {
     return;
   }
 
-  const path = classifyCommand(cmd);
+  // Demo error triggers must reach the functional path regardless of how the
+  // classifier would route the words (it defaults to subjective). Force it here.
+  const path = demoFnTrigger(cmd) ? "functional" : classifyCommand(cmd);
   const thinkingEl = document.createElement("div");
   thinkingEl.className = "log-entry";
   thinkingEl.id = "jarvis-thinking";
@@ -416,9 +418,54 @@ RULES:
 const STE_MAX_RETRIES = 3;
 let lastSteTrace = null;
 
-async function processFunctionalCmd(cmd) {
-  if (USE_LOCAL_BACKEND) return processFunctionalCmdBackend(cmd);
+// Functional path runs against Gemini directly in the browser, so — unlike the
+// backend cascade, which classifies server-side — it must classify its own
+// failures here. The returned strings MUST match keys in TIER_ERROR_LABEL
+// (ui.js) so renderTierError draws the same red box on both paths.
+// Two entry points mirror the two real failure sites in processFunctionalCmd:
+//   classifyGeminiHttpError — fetch resolved but the body carries data.error
+//   classifyGeminiThrow     — fetch rejected (network failure or our abort)
+function classifyGeminiHttpError(errObj) {
+  const code = errObj && errObj.code;
+  if (code === 429) return "rate_limit"; // free-tier key is per-minute limited
+  if (code === 503) return "unavailable";
+  return "api"; // 400/401/403/500/… — bad key, bad request, server error
+}
+function classifyGeminiThrow(err) {
+  if (err && err.name === "AbortError") return "timeout";
+  return "network"; // offline / DNS / CORS / parse failure
+}
 
+// Per-request timeout for the direct-Gemini fetch (ms). The functional fetch
+// previously had none and would hang indefinitely on a stalled connection;
+// an AbortController turns that into a classifiable `timeout`.
+const GEMINI_FETCH_TIMEOUT = 30000;
+
+// Demo seam for the functional path — the in-browser analogue of server.py's
+// DEMO_ERROR_TRIGGERS. Each trigger injects a REALISTIC failure at the network
+// boundary (a Gemini-shaped error body, or a thrown error) and lets the real
+// detection + classifier run forward, so the demo exercises the same branch a
+// live error would. The wire itself is skipped → no quota burned.
+// `quota` is intentionally absent: real classification collapses 429→rate_limit,
+// so the quota label is demoed on the cascade path (server.py) where it's genuine.
+const DEMO_FN_ERROR_TRIGGERS = {
+  "demo fn rate": {
+    body: { code: 429, status: "RESOURCE_EXHAUSTED", message: "Resource has been exhausted (e.g. check quota)." },
+  },
+  "demo fn unavailable": {
+    body: { code: 503, status: "UNAVAILABLE", message: "The model is overloaded. Please try again later." },
+  },
+  "demo fn api": {
+    body: { code: 400, status: "INVALID_ARGUMENT", message: "API key not valid. Please pass a valid API key." },
+  },
+  "demo fn timeout": { throwName: "AbortError", throwMsg: "The operation was aborted." },
+  "demo fn net": { throwName: "TypeError", throwMsg: "Failed to fetch" },
+};
+function demoFnTrigger(cmd) {
+  return DEMO_FN_ERROR_TRIGGERS[cmd.toLowerCase().trim()] || null;
+}
+
+async function processFunctionalCmd(cmd) {
   const url = geminiUrl();
   if (!url) {
     if (!ensureApiKey()) {
@@ -458,28 +505,51 @@ async function processFunctionalCmd(cmd) {
       n: attempt + 1,
       code: null,
       error: null,
+      error_kind: null, // set only for true API/transport failures (see below)
       discovered: null,
       ok: false,
     };
     trace.attempts.push(attemptRec);
 
     try {
-      const response = await fetch(geminiUrl(), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          system_instruction: { parts: [{ text: STE_SYSTEM_PROMPT }] },
-          contents: history.map((m) => ({
-            role: m.role === "model" ? "model" : "user",
-            parts: [{ text: m.content }],
-          })),
-          generationConfig: { maxOutputTokens: 500, temperature: 0.1 },
-        }),
-      });
-      const data = await response.json();
+      const demo = demoFnTrigger(cmd);
+      let data;
+      if (demo) {
+        // Inject a realistic failure at the network boundary and skip the wire,
+        // so the real detection + classifier below run exactly as for a live
+        // error (no quota burned). A throw-trigger exercises the catch path.
+        if (demo.throwName) {
+          const e = new Error(demo.throwMsg);
+          e.name = demo.throwName;
+          throw e;
+        }
+        data = { error: demo.body };
+      } else {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), GEMINI_FETCH_TIMEOUT);
+        try {
+          const response = await fetch(geminiUrl(), {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              system_instruction: { parts: [{ text: STE_SYSTEM_PROMPT }] },
+              contents: history.map((m) => ({
+                role: m.role === "model" ? "model" : "user",
+                parts: [{ text: m.content }],
+              })),
+              generationConfig: { maxOutputTokens: 500, temperature: 0.1 },
+            }),
+            signal: controller.signal,
+          });
+          data = await response.json();
+        } finally {
+          clearTimeout(timer);
+        }
+      }
       if (data.error) {
         addLog("JARVIS", `API error: ${data.error.message}`, null);
-        attemptRec.error = "API: " + data.error.message;
+        attemptRec.error_kind = classifyGeminiHttpError(data.error);
+        attemptRec.error = data.error.message;
         renderSteTrace();
         return;
       }
@@ -547,97 +617,9 @@ async function processFunctionalCmd(cmd) {
         );
       }
     } catch (err) {
-      attemptRec.error = "Request: " + err.message;
+      attemptRec.error_kind = classifyGeminiThrow(err);
+      attemptRec.error = err.message;
       addLog("JARVIS", `Request failed: ${err.message}`, null);
-      renderSteTrace();
-      return;
-    }
-  }
-  renderSteTrace();
-}
-
-// ─────────────────────────────────────────────
-// FUNCTIONAL PATH — backend route (USE_LOCAL_BACKEND = true)
-// POSTs to FUNCTIONAL_URL with serialized pluginMemory so the backend
-// can embed discovered parameter names in its retry prompts.
-// On JS execution failure, updates local pluginMemory then retries with
-// execution_error + previous_calls so backend can issue a corrected response.
-// ─────────────────────────────────────────────
-async function processFunctionalCmdBackend(cmd) {
-  const state = getProjectState();
-  const trace = {
-    cmd,
-    attempts: [],
-    startedAt: Date.now(),
-    path: "functional-backend",
-  };
-  lastSteTrace = trace;
-
-  let executionError = null;
-  let previousCalls = null;
-
-  for (let attempt = 0; attempt < STE_MAX_RETRIES; attempt++) {
-    const attemptRec = { n: attempt + 1, code: null, error: null, ok: false };
-    trace.attempts.push(attemptRec);
-
-    try {
-      const body = { text: cmd, state, attempt, plugin_memory: pluginMemory.data };
-      if (executionError) {
-        body.execution_error = executionError;
-        body.previous_calls = previousCalls;
-      }
-
-      const resp = await fetch(FUNCTIONAL_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      const data = await resp.json();
-      document.getElementById("jarvis-thinking")?.remove();
-
-      if (data.status === "failed") {
-        attemptRec.error = data.message || "no calls generated";
-        addLog("JARVIS", `Backend: ${data.message || "no calls generated"}`, null);
-        renderSteTrace();
-        return;
-      }
-
-      const calls = data.calls || [];
-      const code = calls.join("\n");
-      attemptRec.code = code;
-
-      emitCode(`// ── STE [backend] "${cmd}" (attempt ${attempt + 1}) ──\n${code}`);
-
-      const result = executeCode(code);
-
-      if (result.ok) {
-        attemptRec.ok = true;
-        const label = attempt > 0 ? ` (after ${attempt + 1} attempts)` : "";
-        addLog("JARVIS", `✓ Functional command executed${label}`, calls[0]);
-        renderSteTrace();
-        return;
-      }
-
-      attemptRec.error = result.error;
-      // Keep local pluginMemory in sync so subsequent requests carry fresh data
-      pluginMemory.harvestSchemaFromError(result.error);
-      const badParamMatch = result.error.match(/Unknown parameter '([^']+)'/);
-      if (badParamMatch) {
-        const pluginName = pluginMemory.extractPluginFromError(result.error);
-        if (pluginName) pluginMemory.recordFailure(pluginName, badParamMatch[1], "not a valid parameter");
-      }
-      executionError = result.error;
-      previousCalls = calls;
-
-      if (attempt < STE_MAX_RETRIES - 1) {
-        addLog("JARVIS", `Attempt ${attempt + 1} failed — retrying with backend...`, result.error);
-      } else {
-        addLog("JARVIS", `Failed after ${STE_MAX_RETRIES} attempts.`, null);
-      }
-    } catch (err) {
-      document.getElementById("jarvis-thinking")?.remove();
-      attemptRec.error = "Request: " + err.message;
-      addLog("JARVIS", `Backend request failed: ${err.message}`, null);
       renderSteTrace();
       return;
     }
@@ -822,6 +804,9 @@ async function processSubjectiveCmdBackend(cmd) {
       });
       const data = await resp.json();
       document.getElementById("jarvis-thinking")?.remove();
+
+      // Per-attempt tier cascade (Tier 1→2→3 decision tree) for the trace panel
+      attemptRec.tierTrace = data.trace || null;
 
       if (data.status === "failed") {
         attemptRec.error = data.message || "no calls generated";
