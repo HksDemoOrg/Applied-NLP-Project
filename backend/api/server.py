@@ -43,7 +43,9 @@ CORS(app)
 
 # ─── Prolog solver ─────────────────────────────────────────────────────────
 
-RULES_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'solver', 'jarvis-rules.pl')
+# Demo server uses the frontend fork of the rules; jarvis-rules.pl is kept
+# unchanged for the partner's frozen server_experiments.py.
+RULES_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'solver', 'jarvis-rules-frontend.pl')
 _prolog = PrologEngine()
 _prolog.consult(RULES_PATH)
 _prolog_lock = threading.Lock()
