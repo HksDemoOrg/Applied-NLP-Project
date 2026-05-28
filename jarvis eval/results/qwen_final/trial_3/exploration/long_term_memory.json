@@ -1,0 +1,111 @@
+{
+  "plugins": {
+    "reverb": {
+      "confirmed": [
+        "Mix",
+        "PreDelay",
+        "DecayTime"
+      ],
+      "rejected": [
+        "WetMix",
+        "DecayTime",
+        "PreDelay"
+      ],
+      "patterns": [
+        "Parameters are case-sensitive and may not follow a consistent naming convention.",
+        "Parameters controlling reverb effects may have different names than expected.",
+        "Parameters are set on a per-plugin basis.",
+        "parameter names follow a case-sensitive format",
+        "Parameters should be within specified ranges and use correct units (ms for PreDelay, s for DecayTime).",
+        "parameter names follow a case-sensitive convention",
+        "Parameters are case-sensitive and use camelCase.",
+        "Parameters are set by specifying the channel, plugin type, parameter name, and value.",
+        "parameter names follow a camelCase convention",
+        "parameter names are case-sensitive and use camelCase",
+        "Parameters are set on a per-pad basis.",
+        "parameter names are case-sensitive and use camelCase convention"
+      ]
+    },
+    "compressor": {
+      "confirmed": [
+        "Threshold",
+        "Attack"
+      ],
+      "rejected": [
+        "Threshold",
+        "DecayTime",
+        "PreDelay",
+        "Release",
+        "Attack"
+      ],
+      "patterns": [
+        "The 'compressor' plugin uses camelCase for parameter names.",
+        "Parameter names are case-sensitive and may require specific formatting.",
+        "Parameter names are case-sensitive and must match exactly.",
+        "Parameter names are case-sensitive and use camelCase.",
+        "Parameters are case-sensitive and should match exactly as listed.",
+        "Parameters must be within a specific range (1-2500 ms) and are case-sensitive.",
+        "Parameters are case-sensitive and use camelCase.",
+        "Parameter names are case-sensitive and should match exactly as specified.",
+        "parameters are case-sensitive and use camelCase",
+        "parameters may be named differently than expected, and adjustments might not have the intended effect",
+        "The 'Release' parameter is out of range and 'DecayTime' is not a valid parameter for the compressor plugin.",
+        "channels are named 'kick', 'snare', 'hihat', 'clap'",
+        "compressor parameters follow the format 'compressor.<param>'",
+        "parameters are set using camelCase"
+      ]
+    },
+    "saturation": {
+      "confirmed": [
+        "Output",
+        "Drive",
+        "Mix"
+      ],
+      "rejected": [
+        "Band1_Gain",
+        "Output",
+        "Gain",
+        "Level",
+        "Intensity",
+        "Drive",
+        "Tone"
+      ],
+      "patterns": [
+        "Parameters are case-sensitive and may require specific value ranges.",
+        "param names are case-sensitive and use camelCase",
+        "The saturation plugin does not have a parameter named 'drive' or any related term, and the Output parameter is limited to a range of -60 to 0 dB.",
+        "Parameter names are case-sensitive and use camelCase.",
+        "Parameter names are case-sensitive and may require specific values within a defined range.",
+        "Plugin names are singular and lowercase.",
+        "parameter names are case-sensitive and use camelCase",
+        "Parameters may have different names than expected; check documentation for accuracy."
+      ]
+    },
+    "eq": {
+      "confirmed": [
+        "Band1_Frequency",
+        "Band1_Gain"
+      ],
+      "rejected": [
+        "HiCut",
+        "Band1_Frequency",
+        "Band1_Gain",
+        "Mid_Gain"
+      ],
+      "patterns": [
+        "The EQ plugin uses 'BandX' parameters for frequency and gain control.",
+        "Frequency parameters are typically named 'Frequency' or similar, and their range is usually between 20 Hz and 20,000 Hz.",
+        "The 'eq' plugin uses 'BandX_Frequency' and 'BandX_Gain' for parameter adjustments.",
+        "Parameters should be named exactly as shown in the available parameters list.",
+        "Parameters are named 'BandX_Frequency' and 'BandX_Gain' where X is a number.",
+        "Parameters are case-sensitive and must be spelled exactly as they appear in the plugin's documentation.",
+        "param names follow a 'BandX_Frequency' and 'BandX_Gain' pattern",
+        "The EQ plugin does not support 'Band1_Gain' and 'Band1_Frequency' as valid parameters.",
+        "Frequency parameters are typically named 'Frequency' or similar.",
+        "Parameter names follow a 'BandX_Parameter' format.",
+        "param names follow a 'BandX_' prefix followed by 'Frequency' or 'Gain'",
+        "Parameters are named with 'Band' followed by a number and then the parameter type."
+      ]
+    }
+  }
+}

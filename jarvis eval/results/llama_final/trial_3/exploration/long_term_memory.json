@@ -1,0 +1,72 @@
+{
+  "plugins": {
+    "reverb": {
+      "confirmed": [
+        "Mix",
+        "Size",
+        "PreDelay",
+        "DecayTime"
+      ],
+      "rejected": [
+        "DecayTime",
+        "PreDelay",
+        "Threshold",
+        "Size",
+        "Mix"
+      ],
+      "patterns": [
+        "ambiance is equivalent to Mix",
+        "ValhallaRoom plugin uses parameter names that don't directly indicate their function",
+        "Unknown parameter 'Threshold'"
+      ]
+    },
+    "compressor": {
+      "confirmed": [
+        "Threshold",
+        "Ratio",
+        "Release",
+        "AttackTime",
+        "Attack"
+      ],
+      "rejected": [
+        "DecayTime",
+        "Threshold",
+        "ReleaseTime",
+        "AttackTime"
+      ],
+      "patterns": [
+        "Use compressor for volume control, not reverb",
+        "The compressor uses 'Release' and 'AttackTime' instead of 'ReleaseTime'",
+        "Compressor plugins may use 'Attack' instead of 'AttackTime' for attack time parameter"
+      ]
+    },
+    "saturation": {
+      "confirmed": [
+        "Drive",
+        "Mix"
+      ],
+      "rejected": [
+        "drive"
+      ],
+      "patterns": [
+        "Saturation plugins use 'Drive' and 'Mix' parameters, not just 'Drive'."
+      ]
+    },
+    "eq": {
+      "confirmed": [
+        "Band1_Gain",
+        "Band1_Frequency",
+        "Drive"
+      ],
+      "rejected": [
+        "LowGain",
+        "Band1_HiCut",
+        "all"
+      ],
+      "patterns": [
+        "EQ plugins use band-specific parameter names, e.g., BandX_Frequency, BandX_Gain",
+        "Assuming a band gain parameter can be used to adjust low gain"
+      ]
+    }
+  }
+}

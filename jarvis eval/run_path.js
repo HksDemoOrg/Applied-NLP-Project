@@ -34,6 +34,7 @@ const PATHS = {
   'func-baseline': { type: 'functional', endpoint: '/command-baseline' },
   'func-ste':      { type: 'functional', endpoint: '/functional'       },
   'subj-baseline': { type: 'subjective', endpoint: '/command-baseline' },
+  'subj-logicml':  { type: 'subjective', endpoint: '/command-logicml'  },
   'subj-prolog':   { type: 'subjective', endpoint: '/command'          },
 };
 
@@ -80,12 +81,13 @@ Usage: node run_path.js --path <path> --out <file.jsonl>
                          [--max N] [--rate-limit-ms N] [--src <dir>]
 
 Paths:
-  func-baseline  /command-baseline on functional dataset (100 commands)
-  func-ste       /functional (STE) on functional dataset
-  subj-baseline  /command-baseline on subjective dataset (100 commands)
-  subj-prolog    /command (3-tier) on subjective dataset
+  func-baseline  /command-baseline  on functional dataset (100 commands)
+  func-ste       /functional (STE)  on functional dataset
+  subj-baseline  /command-baseline  on subjective dataset (100 commands)
+  subj-logicml   /command-logicml   on subjective dataset (Logic-LM baseline)
+  subj-prolog    /command (3-tier)  on subjective dataset
 
---no-memory  disables plugin memory for func-ste (Table 2 memory ablation)
+--no-memory  disables plugin memory for func-ste (functional ablation)
 
 Backend must be running: cd backend && python api/server.py
 `);

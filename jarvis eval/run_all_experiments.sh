@@ -1,19 +1,24 @@
 #!/bin/bash
-# run_all_experiments.sh — run all Table 1 + Table 2 conditions for one model.
+# run_all_experiments.sh — run all functional (C1–C7) then subjective (3 conditions)
+# for one model, repeated N times for confidence intervals.
 #
 # Usage:
 #   bash run_all_experiments.sh <model_name> [num_trials] [start_trial] [rate_limit_ms]
 #
 # Examples:
-#   bash run_all_experiments.sh gemini_final 5        # trials 1–5
-#   bash run_all_experiments.sh qwen_final   5 2      # trials 2–5 (resume after trial 1)
-#   bash run_all_experiments.sh qwen_final   5 1 1000 # trials 1–5, 1.2s rate limit
+#   bash run_all_experiments.sh gemini_final 5
+#   bash run_all_experiments.sh qwen_final   5 2      # resume from trial 2
+#   bash run_all_experiments.sh llama_final  5 1 1500 # 1.5 s rate limit for Ollama
 #
-# Backend must already be running before calling this script:
-#   Gemini:  cd backend && python api/ste_react.py
-#   Qwen:    cd backend && LLM_PROVIDER=ollama python api/ste_react.py
+# Output layout per trial:
+#   results/<model>/trial_N/functional/   c1–c7 JSONL           (Table 2)
+#   results/<model>/trial_N/subjective/   subj_baseline / subj_logicml / subj_prolog  (Table 3)
+#   results/<model>/trial_N/table_1/      symlinks → C1+C5 from functional, subj from subjective
 #
-# C6 (STE-ICL) requires ste_react.py — the script will abort if it's missing.
+# Backend (ste_react.py) must already be running:
+#   Gemini:  cd backend && source venv/bin/activate && python api/ste_react.py
+#   Qwen:    cd backend && source venv/bin/activate && LLM_PROVIDER=ollama OLLAMA_MODEL=qwen2.5-coder:7b python api/ste_react.py
+#   Llama:   cd backend && source venv/bin/activate && LLM_PROVIDER=ollama OLLAMA_MODEL=llama3.1:8b      python api/ste_react.py
 
 set -e
 
@@ -31,21 +36,11 @@ echo "Checking backend at $BACKEND..."
 curl -sf "$BACKEND/health" > /dev/null || {
   echo "ERROR: Backend not reachable at $BACKEND"
   echo "Start it first:"
-  echo "  Gemini: cd backend && python api/ste_react.py"
-  echo "  Qwen:   cd backend && LLM_PROVIDER=ollama python api/ste_react.py"
+  echo "  Gemini: cd backend && source venv/bin/activate && python api/ste_react.py"
+  echo "  Qwen:   cd backend && source venv/bin/activate && LLM_PROVIDER=ollama OLLAMA_MODEL=qwen2.5-coder:7b python api/ste_react.py"
+  echo "  Llama:  cd backend && source venv/bin/activate && LLM_PROVIDER=ollama OLLAMA_MODEL=llama3.1:8b python api/ste_react.py"
   exit 1
 }
-
-# Verify /functional-icl exists (C6 requires ste_react.py, not server.py)
-PROBE=$(curl -sf -X POST "$BACKEND/functional-icl" \
-  -H "Content-Type: application/json" \
-  -d '{"text":"__probe__","state":{},"attempt":99,"max_retries":0}' 2>/dev/null || echo "FAIL")
-if echo "$PROBE" | grep -q '"404"\|not found' 2>/dev/null || [ "$PROBE" = "FAIL" ]; then
-  # Non-404 errors from the probe are fine (max_retries exceeded is expected)
-  :
-fi
-# Actually just rely on run_path_icl.js own check — it will abort C6 cleanly if missing
-
 echo "Backend OK. Model: $MODEL | Trials: $START–$TRIALS | Rate: ${RATE}ms"
 echo ""
 
@@ -55,67 +50,103 @@ for t in $(seq $START $TRIALS); do
   echo "  $MODEL  —  Trial $t / $TRIALS"
   echo "══════════════════════════════════════════════════════════════"
 
+  FUNC="results/$MODEL/trial_$t/functional"
+  SUBJ="results/$MODEL/trial_$t/subjective"
   T1="results/$MODEL/trial_$t/table_1"
-  T2="results/$MODEL/trial_$t/table_2"
-  mkdir -p "$T1" "$T2"
+  TRAJ="results/$MODEL/trial_$t/exploration/trajectories.json"
+  mkdir -p "$FUNC" "$SUBJ" "$T1" "results/$MODEL/trial_$t/exploration"
 
-  # ── Table 1: dual-path ablation ──────────────────────────────────────────
+  # ── Exploration: generate model-specific trajectories for C6 ─────────────
   echo ""
-  echo "── Table 1 ──────────────────────────────────────────────────"
+  echo "── Exploration (C6 trajectories) ────────────────────────────"
+  node generate_trajectories.js --out "$TRAJ" --rate-limit-ms $RATE
 
-  echo "[T1] func-baseline"
-  node run_path.js --path func-baseline \
-    --out "$T1/func_baseline.jsonl" --rate-limit-ms $RATE
-
-  echo "[T1] func-ste"
-  node run_path.js --path func-ste \
-    --out "$T1/func_ste.jsonl" --rate-limit-ms $RATE
-
-  echo "[T1] subj-baseline"
-  node run_path.js --path subj-baseline \
-    --out "$T1/subj_baseline.jsonl" --rate-limit-ms $RATE
-
-  echo "[T1] subj-prolog"
-  node run_path.js --path subj-prolog \
-    --out "$T1/subj_prolog.jsonl" --rate-limit-ms $RATE
-
-  # ── Table 2: STE component ablation ──────────────────────────────────────
+  # ── Functional: 7 STE ablation conditions ────────────────────────────────
   echo ""
-  echo "── Table 2 ──────────────────────────────────────────────────"
+  echo "── Functional (C1–C7) ───────────────────────────────────────"
 
-  echo "[T2] C1 verbose mem-on"
+  echo "[C1] verbose  memory:on"
   node run_path.js --path func-ste --discovery verbose \
-    --out "$T2/c1_verbose_mem-on.jsonl" --rate-limit-ms $RATE
+    --out "$FUNC/c1_verbose_mem-on.jsonl" --rate-limit-ms $RATE
 
-  echo "[T2] C2 verbose mem-off"
+  echo "[C2] verbose  memory:off"
   node run_path.js --path func-ste --discovery verbose --no-memory \
-    --out "$T2/c2_verbose_mem-off.jsonl" --rate-limit-ms $RATE
+    --out "$FUNC/c2_verbose_mem-off.jsonl" --rate-limit-ms $RATE
 
-  echo "[T2] C3 sparse mem-on"
+  echo "[C3] sparse   memory:on"
   node run_path.js --path func-ste --discovery sparse \
-    --out "$T2/c3_sparse_mem-on.jsonl" --rate-limit-ms $RATE
+    --out "$FUNC/c3_sparse_mem-on.jsonl" --rate-limit-ms $RATE
 
-  echo "[T2] C4 sparse mem-off"
+  echo "[C4] sparse   memory:off"
   node run_path.js --path func-ste --discovery sparse --no-memory \
-    --out "$T2/c4_sparse_mem-off.jsonl" --rate-limit-ms $RATE
+    --out "$FUNC/c4_sparse_mem-off.jsonl" --rate-limit-ms $RATE
 
-  echo "[T2] C5 baseline"
+  echo "[C5] direct LLM baseline"
   node run_path.js --path func-baseline \
-    --out "$T2/c5_baseline.jsonl" --rate-limit-ms $RATE
+    --out "$FUNC/c5_baseline.jsonl" --rate-limit-ms $RATE
 
-  echo "[T2] C6 STE-ICL"
+  echo "[C6] STE-ICL (Wang et al. baseline — model-specific trajectories)"
   node run_path_icl.js \
-    --out "$T2/c6_ste_icl.jsonl" --rate-limit-ms $RATE
+    --trajectories "$TRAJ" \
+    --out "$FUNC/c6_ste_icl.jsonl" --rate-limit-ms $RATE
 
-  echo "[T2] C7 ReAct no-ICL"
+  echo "[C7] ReAct no-ICL"
   node run_path_react.js \
-    --out "$T2/c7_react_no_icl.jsonl" --rate-limit-ms $RATE
+    --out "$FUNC/c7_react_no_icl.jsonl" --rate-limit-ms $RATE
+
+  # ── Subjective: 3 Logic-LM ablation conditions ───────────────────────────
+  echo ""
+  echo "── Subjective (3 conditions) ────────────────────────────────"
+
+  echo "[S1] direct LLM baseline"
+  node run_path.js --path subj-baseline \
+    --out "$SUBJ/subj_baseline.jsonl" --rate-limit-ms $RATE
+
+  echo "[S2] Logic-LM baseline (Tier 2 only + self-refinement)"
+  node run_path.js --path subj-logicml \
+    --out "$SUBJ/subj_logicml.jsonl" --rate-limit-ms $RATE
+
+  echo "[S3] full 3-tier JARVIS"
+  node run_path.js --path subj-prolog \
+    --out "$SUBJ/subj_prolog.jsonl" --rate-limit-ms $RATE
+
+  # ── Table 1 copies (no extra runs — reuses C1 + C5 + subjective results) ────
+  cp "$FUNC/c1_verbose_mem-on.jsonl" "$T1/func_ste.jsonl"
+  cp "$FUNC/c5_baseline.jsonl"       "$T1/func_baseline.jsonl"
+  cp "$SUBJ/subj_baseline.jsonl"     "$T1/subj_baseline.jsonl"
+  cp "$SUBJ/subj_prolog.jsonl"       "$T1/subj_prolog.jsonl"
+
+  # ── Per-trial tables ──────────────────────────────────────────────────────
+  echo ""
+  echo "── Trial $t results ─────────────────────────────────────────"
+  echo ""
+  echo "  [Table 1 — dual-path ablation]"
+  node compare_dual_results.js "$T1"
+  echo ""
+  echo "  [Table 2 — STE functional ablation]"
+  node compare_results.js "$FUNC"
+  echo ""
+  echo "  [Table 3 — subjective Logic-LM ablation]"
+  node compare_subjective.js "$SUBJ"
+  echo ""
+  echo "  [Per-descriptor breakdown — trial $t only]"
+  node analyze_descriptors.js "results/$MODEL" 1
 
   echo ""
   echo "Trial $t complete."
   echo ""
 done
 
+# ── Confidence intervals across all trials ────────────────────────────────────
+echo "══════════════════════════════════════════════════════════════"
+echo "  Computing confidence intervals (N=$TRIALS trials)..."
+echo "══════════════════════════════════════════════════════════════"
+node compute_ci.js "results/$MODEL" $TRIALS
+echo ""
+echo "── Per-descriptor CI ────────────────────────────────────────"
+node analyze_descriptors.js "results/$MODEL" $TRIALS
+
+echo ""
 echo "══════════════════════════════════════════════════════════════"
 echo "  All done: trials $START–$TRIALS written to results/$MODEL/"
 echo "══════════════════════════════════════════════════════════════"
