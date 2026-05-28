@@ -219,25 +219,25 @@ const SESSIONS = [
   // ── Session 4 — Compressor advanced (hihat + clap) ──
   [
     {
-      cmd: "set hihat compressor threshold to -24",
+      cmd: "set hihat compressor threshold to -20",
       calls: [
         {
           channel: "hihat",
           plugin: "compressor",
           param: "Threshold",
-          value: -24,
+          value: -20,
           default: -24,
         },
       ],
     },
     {
-      cmd: "set hihat compressor ratio to 2",
+      cmd: "set hihat compressor ratio to 3",
       calls: [
         {
           channel: "hihat",
           plugin: "compressor",
           param: "Ratio",
-          value: 2,
+          value: 3,
           default: 2,
         },
       ],

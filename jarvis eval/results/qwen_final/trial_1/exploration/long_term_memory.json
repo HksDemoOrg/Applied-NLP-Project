@@ -1,0 +1,112 @@
+{
+  "plugins": {
+    "reverb": {
+      "confirmed": [
+        "Size",
+        "PreDelay",
+        "DecayTime",
+        "Mix"
+      ],
+      "rejected": [
+        "RoomSize",
+        "Tail",
+        "Size",
+        "DecayTime",
+        "HiCut"
+      ],
+      "patterns": [
+        "Parameters are case-sensitive and may require specific names.",
+        "The reverb plugin uses 'Size' to control the tail duration.",
+        "Parameters are set on a per-plugin basis.",
+        "parameter names follow a case-sensitive format and are specific to the plugin type",
+        "Parameters are case-sensitive and use camelCase.",
+        "parameter names are case-sensitive and use camelCase",
+        "Size parameter expects a numerical value",
+        "Param names are case-sensitive and use camelCase.",
+        "parameter names are case-sensitive and may require numerical values for certain settings",
+        "Parameters are set by specifying the channel, plugin type, and parameter name.",
+        "parameter names are case-sensitive and use camelCase convention",
+        "parameter names follow a case-sensitive convention",
+        "Parameters are specified in milliseconds and must be within the range of 0-500 ms.",
+        "Parameters are set using camelCase."
+      ]
+    },
+    "compressor": {
+      "confirmed": [
+        "Threshold",
+        "Attack",
+        "Release",
+        "Knee",
+        "Ratio"
+      ],
+      "rejected": [
+        "DecayTime",
+        "Release",
+        "Knee",
+        "Range",
+        "Lookahead",
+        "Hold",
+        "WetGain"
+      ],
+      "patterns": [
+        "Commonly referred to as 'Threshold' for gain reduction control in dynamics compression.",
+        "The compressor plugin uses 'Threshold' as the primary parameter for controlling compression ratio.",
+        "Parameters are case-sensitive and may require specific values for the plugin to respond.",
+        "Parameter names are case-sensitive and should match exactly as specified.",
+        "The compressor plugin uses 'Attack' and 'Release' parameters for controlling compression ratio indirectly.",
+        "Parameters are typically named in a case-sensitive manner and may require specific units (e.g., milliseconds for 'Release').",
+        "Parameters are case-sensitive and use camelCase.",
+        "parameters are case-sensitive and use camelCase",
+        "Parameters are typically named after their function or effect.",
+        "Parameter names are case-sensitive and use camelCase.",
+        "param names are case-sensitive and use camelCase"
+      ]
+    },
+    "saturation": {
+      "confirmed": [
+        "Drive",
+        "Mix"
+      ],
+      "rejected": [
+        "GainReduction",
+        "Drive",
+        "Tone",
+        "Mix"
+      ],
+      "patterns": [
+        "Parameters may require different names than expected.",
+        "Plugin names are typically nouns.",
+        "The parameter names follow a descriptive naming convention.",
+        "param names are case-sensitive and use camelCase",
+        "param names follow a case-sensitive format",
+        "Parameter names are case-sensitive and use camelCase.",
+        "Parameters should be named 'exact param names that succeeded' to avoid errors.",
+        "parameter names are case-sensitive and use camelCase",
+        "Plugin names are singular and describe the effect applied."
+      ]
+    },
+    "eq": {
+      "confirmed": [
+        "Band1_Gain",
+        "Band1_Frequency",
+        "Band3_Gain"
+      ],
+      "rejected": [
+        "LowCut",
+        "vocal"
+      ],
+      "patterns": [
+        "Parameters are named 'BandX_Frequency', 'BandX_Gain', etc.",
+        "param names follow a 'BandX_Gain' format for EQ settings",
+        "param names follow a 'channel_plugin_param' format",
+        "Parameter names follow a 'BandX_Gain' format for EQ plugins.",
+        "Parameter names follow a 'BandX_Parameter' format.",
+        "param names follow a 'BandX_X' format where X is the band number and X can be Gain, Frequency, etc.",
+        "Parameter names follow a 'PluginName_ParameterType' format.",
+        "The EQ plugin uses 'Gain' parameters for adjusting frequency bands.",
+        "param names follow a 'BandX_Gain' format for EQ plugins",
+        "parameters are named based on their frequency band"
+      ]
+    }
+  }
+}

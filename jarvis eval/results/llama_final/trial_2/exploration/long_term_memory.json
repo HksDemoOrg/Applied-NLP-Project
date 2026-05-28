@@ -1,0 +1,65 @@
+{
+  "plugins": {
+    "reverb": {
+      "confirmed": [
+        "Mix",
+        "decay time",
+        "DecayTime",
+        "PreDelay"
+      ],
+      "rejected": [
+        "decay time",
+        "DecayTime"
+      ],
+      "patterns": [
+        "ValhallaRoom-style studio reverb plugins use 'Mix' for wet factor",
+        "The reverb plugin uses exact spelling for parameter names, but the valid parameter name is actually 'DecayTime'."
+      ]
+    },
+    "compressor": {
+      "confirmed": [
+        "Threshold",
+        "Release",
+        "Attack",
+        "Ratio"
+      ],
+      "rejected": [
+        "ReleaseTime",
+        "Threshold",
+        "AttackTime"
+      ],
+      "patterns": [
+        "squeeze refers to a compressor plugin, release time corresponds to the 'Release' parameter",
+        "Compressor plugins may use 'Attack' or 'Attack Time' to set the attack time, but not both"
+      ]
+    },
+    "saturation": {
+      "confirmed": [
+        "Drive",
+        "kick.saturation.Drive",
+        "snare.saturation.Drive",
+        "hihat.saturation.Drive",
+        "clap.saturation.Drive"
+      ],
+      "rejected": [
+        "Attack",
+        "Thump"
+      ],
+      "patterns": [
+        "Saturation plugins may use Drive instead of Attack for adding grit or distortion"
+      ]
+    },
+    "eq": {
+      "confirmed": [
+        "Band1_Frequency",
+        "Band1_Gain"
+      ],
+      "rejected": [
+        "HiCut"
+      ],
+      "patterns": [
+        "EQ plugin uses BandX parameters for frequency and gain"
+      ]
+    }
+  }
+}

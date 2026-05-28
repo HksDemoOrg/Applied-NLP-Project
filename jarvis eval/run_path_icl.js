@@ -33,15 +33,66 @@ async function backendPost(url, body) {
   return resp.json();
 }
 
+// ─── Client-side trajectory lookup ───────────────────────────────────────────
+
+function tokenJaccard(a, b) {
+  const ta = new Set(a.toLowerCase().split(/\s+/));
+  const tb = new Set(b.toLowerCase().split(/\s+/));
+  if (!ta.size || !tb.size) return 0;
+  const inter = [...ta].filter(x => tb.has(x)).length;
+  return inter / (ta.size + tb.size - inter);
+}
+
+function findNearest(trajectories, query, threshold = 0.1) {
+  let best = null, bestScore = 0;
+  for (const t of trajectories) {
+    const score = tokenJaccard(query, t.query);
+    if (score > bestScore) { best = t; bestScore = score; }
+  }
+  return bestScore >= threshold ? { traj: best, score: bestScore } : null;
+}
+
+function formatIclExample(trajectory) {
+  const lines = ['EXAMPLE FROM PRIOR EXPERIENCE:', `Command: "${trajectory.query}"`];
+  const trace = trajectory.trace || [];
+  if (trace.length) {
+    for (let i = 0; i < trace.length; i++) {
+      const step = trace[i];
+      lines.push(`Step ${i + 1}:`);
+      if (step.thought) lines.push(`  Thought: ${step.thought}`);
+      for (const call of (step.calls || [])) lines.push(`  Action: ${call}`);
+      lines.push(`  Observation: ${step.observation}`);
+      if (step.observation === 'Success') break;
+    }
+  } else {
+    lines.push('Output:');
+    for (const call of (trajectory.calls || [])) lines.push(`  ${call}`);
+  }
+  lines.push('');
+  return lines.join('\n');
+}
+
 // ─── STE-ICL runner ───────────────────────────────────────────────────────────
-// On attempt 0 the backend injects the nearest trajectory as a one-shot example.
+// On attempt 0 the client finds the nearest trajectory and passes it as
+// icl_example in the request body. The server uses it directly.
 // Subsequent attempts run the plain ReAct retry loop with prior_trace.
 
-async function runFunctionalIcl(cmd, backendUrl, handles) {
+async function runFunctionalIcl(cmd, backendUrl, handles, trajectories) {
   const MAX_ATTEMPTS = 3;
   let attempt = 0, lastCode = '';
   const priorTrace = [];
   let iclSource = null, iclSimilarity = 0;
+
+  // Client-side ICL lookup — find nearest trajectory once before the loop
+  let iclExample = null;
+  if (attempt === 0 && trajectories) {
+    const hit = findNearest(trajectories, cmd);
+    if (hit) {
+      iclExample    = formatIclExample(hit.traj);
+      iclSource     = hit.traj.query;
+      iclSimilarity = hit.score;
+    }
+  }
 
   while (attempt < MAX_ATTEMPTS) {
     const body = {
@@ -51,6 +102,11 @@ async function runFunctionalIcl(cmd, backendUrl, handles) {
       prior_trace:   priorTrace,
       plugin_memory: handles.pluginMemory.data || {},
     };
+    if (attempt === 0 && iclExample) {
+      body.icl_example    = iclExample;
+      body.icl_source     = iclSource;
+      body.icl_similarity = iclSimilarity;
+    }
 
     let data;
     try {
@@ -115,23 +171,25 @@ async function runFunctionalIcl(cmd, backendUrl, handles) {
 
 function parseArgs(argv) {
   const args = {
-    out:         null,
-    backend:     'http://localhost:5000',
-    max:         Infinity,
-    rateLimitMs: 500,
-    noMemory:    false,
-    discovery:   'verbose',
-    src:         path.join(__dirname, '..', 'frontend'),
+    out:          null,
+    trajectories: null,
+    backend:      'http://localhost:5000',
+    max:          Infinity,
+    rateLimitMs:  500,
+    noMemory:     false,
+    discovery:    'verbose',
+    src:          path.join(__dirname, '..', 'frontend'),
   };
   for (let i = 2; i < argv.length; i++) {
     const a = argv[i], next = argv[i + 1];
-    if      (a === '--out')           { args.out         = next;           i++; }
-    else if (a === '--backend')       { args.backend     = next;           i++; }
-    else if (a === '--max')           { args.max         = parseInt(next); i++; }
-    else if (a === '--rate-limit-ms') { args.rateLimitMs = parseInt(next); i++; }
-    else if (a === '--no-memory')     { args.noMemory    = true;                }
-    else if (a === '--discovery')     { args.discovery   = next;           i++; }
-    else if (a === '--src')           { args.src         = next;           i++; }
+    if      (a === '--out')           { args.out          = next;           i++; }
+    else if (a === '--trajectories')  { args.trajectories = next;           i++; }
+    else if (a === '--backend')       { args.backend      = next;           i++; }
+    else if (a === '--max')           { args.max          = parseInt(next); i++; }
+    else if (a === '--rate-limit-ms') { args.rateLimitMs  = parseInt(next); i++; }
+    else if (a === '--no-memory')     { args.noMemory     = true;                }
+    else if (a === '--discovery')     { args.discovery    = next;           i++; }
+    else if (a === '--src')           { args.src          = next;           i++; }
     else { console.error(`Unknown flag: ${a}`); process.exit(1); }
   }
   if (!args.out) { console.error('--out is required'); process.exit(1); }
@@ -174,6 +232,21 @@ async function main() {
   const outDir = path.dirname(args.out);
   if (outDir) fs.mkdirSync(outDir, { recursive: true });
 
+  // Load model-specific trajectories if provided
+  let trajectories = null;
+  if (args.trajectories) {
+    if (!fs.existsSync(args.trajectories)) {
+      console.error(`ERROR: trajectories file not found: ${args.trajectories}`);
+      console.error('Run generate_trajectories.js --out <path> first.');
+      process.exit(1);
+    }
+    const raw = JSON.parse(fs.readFileSync(args.trajectories, 'utf8'));
+    trajectories = raw.filter(t => t.success);
+    console.log(`Loaded ${trajectories.length} trajectories from ${args.trajectories}`);
+  } else {
+    console.warn('No --trajectories provided — server will use its loaded pool (may be shared across models).');
+  }
+
   console.log(`─── func-ste-icl → /functional-icl (C6) ───`);
   console.log(`Output: ${args.out}\n`);
 
@@ -201,7 +274,7 @@ async function main() {
       const gt     = SESSIONS[s][p];
       const tStart = Date.now();
 
-      const run     = await runFunctionalIcl(gt.cmd, args.backend, handles);
+      const run     = await runFunctionalIcl(gt.cmd, args.backend, handles, trajectories);
       const scored  = scoreCommand(run, gt);
       scored.session      = s;
       scored.position     = p;

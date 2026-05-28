@@ -40,8 +40,11 @@ const SESSIONS         = 15;
 const CMDS_PER_SESSION = 4;
 const MAX_REACT_STEPS  = 8;   // 6-10 per paper; 8 balances yield vs API cost
 
-const DATA_DIR  = path.join(__dirname, 'results', 'exploration');
-const TRAJ_OUT  = path.join(DATA_DIR, 'trajectories.json');
+const _outArg   = process.argv.includes('--out')
+  ? process.argv[process.argv.indexOf('--out') + 1]
+  : null;
+const DATA_DIR  = _outArg ? path.dirname(_outArg) : path.join(__dirname, 'results', 'exploration');
+const TRAJ_OUT  = _outArg || path.join(DATA_DIR, 'trajectories.json');
 const LTMEM_OUT = path.join(DATA_DIR, 'long_term_memory.json');
 
 // Plugin focus per session — clusters so short-term memory accumulates signal

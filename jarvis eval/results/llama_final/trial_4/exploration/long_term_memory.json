@@ -1,0 +1,56 @@
+{
+  "plugins": {
+    "reverb": {
+      "confirmed": [
+        "Mix",
+        "DecayTime",
+        "PreDelay",
+        "reverb",
+        "clap"
+      ],
+      "rejected": [
+        "DecayTime",
+        "PreDelay"
+      ],
+      "patterns": [
+        "The reverb plugin uses a 'DecayTime' parameter, which must be between 0.1–10 s."
+      ]
+    },
+    "compressor": {
+      "confirmed": [
+        "Attack",
+        "Ratio"
+      ],
+      "rejected": [
+        "AttackTime"
+      ],
+      "patterns": [
+        "Compressor parameters may use different names for similar functions, e.g., 'Attack' instead of 'AttackTime'."
+      ]
+    },
+    "saturation": {
+      "confirmed": [
+        "Mix",
+        "Drive"
+      ],
+      "rejected": [
+        "Drive"
+      ],
+      "patterns": [
+        "The 'saturation' plugin uses a parameter named 'Drive', which has a range of 0-100%"
+      ]
+    },
+    "eq": {
+      "confirmed": [
+        "Band8_Frequency",
+        "Band8_Gain"
+      ],
+      "rejected": [
+        "HiCut"
+      ],
+      "patterns": [
+        "EQ plugins may use band-based frequency adjustments instead of specific 'high-cut' or 'low-cut' parameters"
+      ]
+    }
+  }
+}

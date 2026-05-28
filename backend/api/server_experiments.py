@@ -961,6 +961,35 @@ def handle_baseline():
         return jsonify({'status': 'failed', 'calls': [], 'attempt': 1, 'message': str(e)})
 
 
+@app.route('/command-logicml', methods=['POST'])
+def handle_command_logicml():
+    """Logic-LM baseline (Pan et al. 2023): Tier 2 with self-refinement, CoT fallback.
+    No permanent Prolog rules (no Tier 1). Falls back to direct LLM (CoT) for
+    un-executable cases, matching Pan et al. §2 behaviour."""
+    data     = request.json
+    text     = data.get('text', '')
+    state    = data.get('state', {})
+    lower    = text.lower().replace('hi-hat', 'hihat')
+    channels = [ch for ch in CHANNELS if ch in lower] or CHANNELS
+    try:
+        calls, meta = _run_tier2_refined(text, channels, state)
+        if calls:
+            return jsonify({'status': 'ok', 'calls': calls, 'attempt': 1, 'tier': 2, **(meta or {})})
+    except Exception as e:
+        app.logger.warning(f'Tier 2 failed in logicml: {e}')
+
+    # CoT fallback — mirrors Pan et al. chain-of-thought for un-executable cases
+    try:
+        raw   = call_gemini(SYSTEM_PROMPT, text, state)
+        calls = parse_calls(raw)
+        if calls:
+            return jsonify({'status': 'ok', 'calls': calls, 'attempt': MAX_REFINE + 1, 'tier': 3})
+        return jsonify({'status': 'failed', 'calls': [], 'attempt': MAX_REFINE + 1,
+                        'message': 'Logic-LM: symbolic path and CoT fallback both produced no calls.'})
+    except Exception as e:
+        return jsonify({'status': 'failed', 'calls': [], 'attempt': MAX_REFINE + 1, 'message': str(e)})
+
+
 @app.route('/health', methods=['GET'])
 def health():
     return jsonify({'status': 'ok', 'version': 'tier2'})
@@ -969,8 +998,9 @@ def health():
 if __name__ == '__main__':
     print("Jarvis Logic-LM backend — Tier 1 (Prolog) + Tier 2 (LLM→Prolog) + Tier 3 (Gemini fallback) + STE (functional)")
     print("Endpoints:")
-    print("  POST http://localhost:5000/command")
-    print("  POST http://localhost:5000/functional")
-    print("  POST http://localhost:5000/command-baseline")
+    print("  POST http://localhost:5000/command          — full 3-tier pipeline")
+    print("  POST http://localhost:5000/command-logicml  — Logic-LM baseline (Tier 2 + self-refinement only)")
+    print("  POST http://localhost:5000/command-baseline — direct LLM baseline")
+    print("  POST http://localhost:5000/functional       — STE functional path")
     print("  GET  http://localhost:5000/health")
     app.run(port=5000, debug=True, threaded=False)
