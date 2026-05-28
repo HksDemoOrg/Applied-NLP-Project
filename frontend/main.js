@@ -62,6 +62,20 @@ document.addEventListener('keydown', e => {
   }
 });
 
+// Pad key release → stop held loop-clips (mirrors the pad pointerup). Synth
+// and short-sample pads no-op in releaseHit, so their behavior is unchanged.
+// The keydown above auto-repeats while a key is held; manualHit's _held guard
+// makes that idempotent for clips, and this keyup ends the hold.
+document.addEventListener('keyup', e => {
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+  switch (e.key.toLowerCase()) {
+    case 'q': releaseHit('kick');  break;
+    case 'w': releaseHit('snare'); break;
+    case 'e': releaseHit('hihat'); break;
+    case 'a': releaseHit('clap');  break;
+  }
+});
+
 // Scrub stub — kept for backward compat with any old onclick=scrubPlayhead refs
 function scrubPlayhead(e) { /* no-op */ }
 
@@ -77,6 +91,7 @@ renderPluginMemory();
 renderSteTrace();
 initSampleDragDrop();
 renderSequencer();
+initLibrary(); // fetch library/index.json (song catalog for compose-from-parts)
 addLog('JARVIS', 'v0.8 ready. Drag .wav onto pads · Click ▦ Sequencer tab to program patterns · Beatbox + QUANTIZE turns hits into a pattern · Type "kick: 1 0 1 0..." in chat', null);
 addLog('JARVIS', 'Shortcuts: 0=all 1=kick 2=snare 3=hihat 4=clap · R=record · Space=play · Q/W/E/A=pads · Ctrl+Z=undo · Ctrl+S=save · Shift+click hit to select · Delete to remove selected', null);
 

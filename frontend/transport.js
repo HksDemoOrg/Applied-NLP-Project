@@ -143,9 +143,45 @@ async function toggleRecord() {
 // ─────────────────────────────────────────────
 function manualHit(type) {
   Tone.start().catch(() => {}); // v0.8.2: unlock AudioContext from user gesture (state transitions sync)
+  const src = (typeof channelSource !== 'undefined') ? channelSource[type] : null;
+
+  // Loop-clip channels are momentary (hold-to-play): start the player once on
+  // press and stop on release. We bypass triggerDrum here — its stop()+start()
+  // restarts the clip on every press event (so a held pad stuttered "from the
+  // start over and over") and its .hit-class flash churns layout. The _held
+  // guard makes repeated pointerdowns during a single hold idempotent.
+  if (src && src.isClip && src.player) {
+    if (src._held) return;
+    src._held = true;
+    const play = () => { try { src.player.stop(); src.player.start(); } catch(e) {} };
+    if (!synthsReady) initSynths().then(play); else play();
+    return;
+  }
+
   if (!synthsReady) { initSynths().then(() => triggerDrum(type)); }
   else triggerDrum(type);
 }
+
+// Pad release for loop-clip channels: stop the held clip. No-ops for synth /
+// short-sample channels (they ring out naturally). Idempotent — safe to call
+// from the pad's own pointerup AND the global document pointerup backstop.
+function releaseHit(type) {
+  const src = (typeof channelSource !== 'undefined') ? channelSource[type] : null;
+  if (src && src.isClip && src.player && src._held) {
+    src._held = false;
+    try { src.player.stop(); } catch(e) {}
+    return true;
+  }
+  return false;
+}
+
+// Backstop: release every held clip on any pointerup, anywhere. The pad's own
+// pointerup can be missed if the pointer is released after drifting off the
+// pad (no pointer capture set), which left long clips playing to the end.
+document.addEventListener('pointerup', () => {
+  if (typeof channelSource === 'undefined') return;
+  TRACKS.forEach(t => { if (channelSource[t] && channelSource[t]._held) releaseHit(t); });
+});
 
 function toggleMute(type) {
   muted[type] = !muted[type];
@@ -434,7 +470,30 @@ function triggerSynthAt(type, time, velocity) {
   switch(type) {
     case 'kick':  kickSynth.triggerAttackRelease('C1', '8n', time, velocity); break;
     case 'snare': snareSynth.triggerAttackRelease('16n', time, velocity); break;
-    case 'hihat': hihatSynth.triggerAttackRelease('32n', time, velocity); break;
+    // MetalSynth enforces a monotonic schedule on its internal frequency Signal:
+    // a scheduled trigger at a time <= the synth's last-scheduled time throws
+    // ("time must be >= last scheduled time") and produces NO sound. That happens
+    // on loop wraps, addHit-while-playing re-scheduling, and when the sequencer +
+    // hit-log both drive this one shared synth. Clearing the signal's scheduled
+    // values at `time` first re-seats the timeline so the trigger fires on-beat.
+    // (NoiseSynth snare/clap and MembraneSynth kick have no such constraint.)
+    case 'hihat':
+      // MetalSynth pitfalls combine here: (1) it enforces a monotonic schedule
+      // on its frequency Signal, so a scheduled trigger at time <= the last
+      // scheduled time throws "time must be >= last scheduled time" and is
+      // silently aborted; (2) repeated scheduled triggers leave that Signal
+      // ramped down toward ~16 Hz (sub-audible). Re-seating the base frequency
+      // at `time` before each trigger fixes both: cancelScheduledValues clears
+      // the stale monotonic timeline, and setValueAtTime restores audible pitch.
+      // 400 mirrors the constructor value in audio.js (which is dropped under a
+      // suspended context — see CLAUDE.md). The live pad path triggers at "now"
+      // and never trips this, which is why pad presses always sounded.
+      try {
+        hihatSynth.frequency.cancelScheduledValues(time);
+        hihatSynth.frequency.setValueAtTime(400, time);
+      } catch (e) {}
+      hihatSynth.triggerAttackRelease('32n', time, velocity);
+      break;
     case 'clap':  clapSynth.triggerAttackRelease('16n', time, velocity); break;
   }
 }
@@ -460,6 +519,16 @@ function stopPlayback() {
   if (!patternPlaying) {
     Tone.Transport.stop();
     Tone.Transport.loop = false;
+  }
+
+  // Stop any in-flight sample players. Long loop-stems otherwise keep ringing
+  // to the end of their buffer after the transport stops, since stopping the
+  // Transport only cancels future triggers, not an already-started Player.
+  if (typeof channelSource !== 'undefined') {
+    TRACKS.forEach(t => {
+      const p = channelSource[t] && channelSource[t].player;
+      if (p) { try { p.stop(); } catch(e) {} }
+    });
   }
 
   isPlaying = false;
@@ -778,7 +847,76 @@ function renderAllMarkers(type) {
   const clips = document.getElementById(`clips-${type}`);
   if (!clips) return;
   clips.innerHTML = '';
+  // A flagged loop-stem renders as a waveform clip spanning its duration
+  // instead of point-hits. The underlying hit still drives looping playback;
+  // it's just not shown as a dot. Drag-drop "sample-as-drum-voice" channels
+  // (no isClip flag) keep their hit markers. Clip drag/trim is deferred.
+  const src = (typeof channelSource !== 'undefined') ? channelSource[type] : null;
+  if (src && src.isClip && src.mode === 'sample' && src.buffer) {
+    renderSampleClip(type);
+    return;
+  }
   hitLog[type].forEach(h => renderHitMarker(type, hitT(h), hitV(h)));
+}
+
+// Draw a loaded loop-stem as a waveform clip across its musical span. Visual
+// only — playback is still the channel's hit(s). Clip manipulation (drag,
+// trim, multiple clips per lane) is deferred to the post-demo backlog.
+function renderSampleClip(type) {
+  const clips = document.getElementById(`clips-${type}`);
+  const src = channelSource[type];
+  if (!clips || !src || !src.buffer) return;
+
+  const toneBuf = src.buffer;
+  const audioBuf = (typeof toneBuf.get === 'function') ? toneBuf.get() : toneBuf;
+  if (!audioBuf || typeof audioBuf.getChannelData !== 'function') return;
+
+  // Map real seconds → timeline (reference-120) percent at the current BPM:
+  // ref-seconds = realSeconds * bpm / 120; the lane spans TIMELINE_S ref-sec.
+  const refSeconds = audioBuf.duration * (bpm / 120);
+  const startT = hitLog[type].length ? hitT(hitLog[type][0]) : 0;
+  const leftPct = clamp((startT / TIMELINE_S) * 100, 0, 100);
+  const widthPct = clamp((refSeconds / TIMELINE_S) * 100, 1, 100 - leftPct);
+
+  const clip = document.createElement('div');
+  clip.className = 'sample-clip';
+  clip.style.cssText = `position:absolute; top:4px; bottom:4px; left:${leftPct}%;`
+    + ` width:${widthPct}%; background:${COLORS[type]}22; border:1px solid ${COLORS[type]};`
+    + ` border-radius:4px; overflow:hidden; box-sizing:border-box; pointer-events:none;`;
+  clip.title = src.sampleName || 'sample';
+
+  const W = 800, H = 60;
+  const canvas = document.createElement('canvas');
+  canvas.width = W; canvas.height = H;
+  canvas.style.cssText = 'width:100%; height:100%; display:block;';
+  const ctx = canvas.getContext('2d');
+  const data = audioBuf.getChannelData(0);
+  const step = Math.max(1, Math.floor(data.length / W));
+  ctx.strokeStyle = COLORS[type];
+  ctx.globalAlpha = 0.85;
+  ctx.beginPath();
+  for (let x = 0; x < W; x++) {
+    let min = 1, max = -1;
+    for (let i = 0; i < step; i++) {
+      const v = data[x * step + i];
+      if (v === undefined) break;
+      if (v < min) min = v;
+      if (v > max) max = v;
+    }
+    ctx.moveTo(x + 0.5, (1 - (max + 1) / 2) * H);
+    ctx.lineTo(x + 0.5, (1 - (min + 1) / 2) * H);
+  }
+  ctx.stroke();
+
+  const label = document.createElement('div');
+  label.textContent = src.sampleName || 'sample';
+  label.style.cssText = `position:absolute; top:2px; left:5px; font-size:9px; font-weight:600;`
+    + ` color:${COLORS[type]}; text-shadow:0 0 3px #000; pointer-events:none;`
+    + ` white-space:nowrap; overflow:hidden; max-width:94%;`;
+
+  clip.appendChild(canvas);
+  clip.appendChild(label);
+  clips.appendChild(clip);
 }
 
 // v0.8.11: move a single hit from fromT to toT (drag commit). Finds the

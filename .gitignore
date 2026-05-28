@@ -6,4 +6,4 @@ __pycache__/
 .env
 .codegraph/
 .venv/
-frontend/repomix-output.xml
+repomix-output.xml

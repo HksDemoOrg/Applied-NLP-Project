@@ -273,8 +273,26 @@ function buildApi() {
       codeLog('ok', `// pluginGetParams('${ch}', '${plugin}') ✓`);
       return r;
     },
+    // Song library (compose-from-parts). Underlying fns live in library.js.
+    useDrumsFrom:  (id)      => { useDrumsFrom(id);        codeLog('ok', `// useDrumsFrom('${id}') ✓`); },
+    loadSongStem:  (id,s,ch) => { loadSongStem(id, s, ch); codeLog('ok', `// loadSongStem('${id}', '${s}', '${ch}') ✓`); },
+    matchTempo:    ()        => { matchTempo();            codeLog('ok', `// matchTempo() ✓`); },
+    setPitchShift: (ch, semi)=> { setPitchShift(ch, semi); codeLog('ok', `// setPitchShift('${ch}', ${semi}) ✓`); },
     log: (msg) => codeLog('info', `// ${msg}`),
   };
+}
+
+// Varispeed pitch on a loaded stem: shift the channel's player by N semitones
+// RELATIVE to its current pitch (so "pitch it up" repeated keeps climbing).
+// Uses Tone.Player.playbackRate — pitch and tempo move together (the chosen
+// tradeoff). No-ops on synth-mode pads (nothing loaded to pitch).
+function setPitchShift(channel, deltaSemitones) {
+  const p = channelSource[channel] && channelSource[channel].player;
+  if (!p) { addLog('JARVIS', `Nothing loaded on ${channel} to pitch.`, null); return false; }
+  const curSemis = 12 * Math.log2(p.playbackRate || 1);
+  p.playbackRate = Math.pow(2, (curSemis + deltaSemitones) / 12);
+  addLog('JARVIS', `Pitched ${channel} ${deltaSemitones >= 0 ? '+' : ''}${deltaSemitones} st (now ${Math.round(curSemis + deltaSemitones)} st).`, null);
+  return true;
 }
 
 function executeCode(codeString) {

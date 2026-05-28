@@ -212,7 +212,18 @@ async function _renderLoopOffline() {
           switch (type) {
             case 'kick':  synthByName.kick.triggerAttackRelease('C1', '8n', time, v); break;
             case 'snare': synthByName.snare.triggerAttackRelease('16n', time, v); break;
-            case 'hihat': synthByName.hihat.triggerAttackRelease('32n', time, v); break;
+            // Same MetalSynth fix as transport.js triggerSynthAt: re-seat the
+            // frequency base at `time` before each offline trigger. Clears the
+            // monotonic-schedule timeline (avoids the throw) AND restores audible
+            // pitch (Signal can drift toward ~16 Hz from repeated triggers).
+            // 400 mirrors the constructor value in audio.js.
+            case 'hihat':
+              try {
+                synthByName.hihat.frequency.cancelScheduledValues(time);
+                synthByName.hihat.frequency.setValueAtTime(400, time);
+              } catch (e) {}
+              synthByName.hihat.triggerAttackRelease('32n', time, v);
+              break;
             case 'clap':  synthByName.clap.triggerAttackRelease('16n', time, v); break;
           }
         }, `${tickPos}i`);

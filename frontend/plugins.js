@@ -77,7 +77,9 @@ class ValhallaRoom extends PluginStub {
     const nodes = toneNodes[this._channel];
     if (!nodes) return;
     switch (name) {
-      case 'Mix':       nodes.reverb.wet.value = value / 100; break;
+      // Demo-bias curve on reverb wet: pow(0.7) lifts low Mix values so "a touch
+      // of reverb" is audibly a touch of reverb. Mix=30 → wet≈0.43 (not 0.3).
+      case 'Mix':       nodes.reverb.wet.value = Math.pow(clamp(value / 100, 0, 1), 0.7); break;
       case 'DecayTime':
       case 'Size':      nodes.reverb.roomSize.value = clamp(this._values.Size / 100 * 0.5 + (this._values.DecayTime / 10) * 0.5, 0, 1); break;
       case 'HiCut':
@@ -140,12 +142,15 @@ class Decapitator extends PluginStub {
     if (!nodes) return;
     switch (name) {
       case 'Drive':
-        const driveNorm = value / 100;
+        // Demo-bias curve: sqrt() pushes low Drive values up so "a little drive"
+        // sounds like real drive on stage. Drive=30% → distortion≈0.55 (not 0.3).
+        // Drive=100% still maxes at 1.0.
+        const driveNorm = Math.pow(value / 100, 0.5);
         const punishBoost = this._values.Punish ? 0.3 : 0;
         nodes.distortion.distortion = clamp(driveNorm + punishBoost, 0, 1);
         break;
       case 'Punish':
-        nodes.distortion.distortion = clamp(this._values.Drive / 100 + (value ? 0.3 : 0), 0, 1);
+        nodes.distortion.distortion = clamp(Math.pow(this._values.Drive / 100, 0.5) + (value ? 0.3 : 0), 0, 1);
         break;
       case 'Mix':    nodes.distortion.wet.value = value / 100; break;
       case 'HighCut': nodes.filter.frequency.value = value; break;

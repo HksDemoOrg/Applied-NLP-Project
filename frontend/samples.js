@@ -73,6 +73,8 @@ function loadSampleFromBuffer(channel, audioBuffer, displayName = 'sample') {
   src.sampleName = displayName;
   src.player = player;
   src.buffer = toneBuf;
+  src.isClip = false; // drag-drop default: sample-as-drum-voice (hit markers).
+                      // loadSongDrumLoop overrides to true for waveform clips.
 
   updatePadVisuals(channel);
   addLog('JARVIS', `Loaded "${displayName}" → ${channel}`, null);
@@ -92,7 +94,9 @@ function resetChannelToSynth(channel) {
   src.sampleName = null;
   src.player = null;
   src.buffer = null;
+  src.isClip = false;
   updatePadVisuals(channel);
+  if (typeof renderAllMarkers === 'function') renderAllMarkers(channel);
   addLog('JARVIS', `${channel} reset to synth`, null);
   emitCode(`resetChannelToSynth('${channel}')`);
   showToast(`${channel.toUpperCase()} ← synth`);
@@ -114,18 +118,19 @@ function triggerChannel(channel, time, velocity) {
         src.player.volume.value = Tone.gainToDb(clamp(velocity, 0.001, 1));
       } catch(e) {}
     }
-    // restart() stops current playback (if any) and starts fresh — avoids
-    // the silent-drop problem where Player.start() throws when called on
-    // an already-playing instance and we'd swallow it in catch.
+    // v0.9: restart() is SILENT on this Tone build (14.8.49) — it neither
+    // plays nor throws, so the old start() fallback in the catch never fired
+    // and every sample trigger was inaudible. Do the choke manually instead:
+    // stop() cuts any in-flight playback (the v0.8.1 retrigger intent) and
+    // start() reliably plays. stop() first also avoids the "already playing"
+    // throw that originally drove the choice of restart().
     try {
-      if (time !== undefined) src.player.restart(time);
-      else src.player.restart();
+      if (time !== undefined) { src.player.stop(time); src.player.start(time); }
+      else { src.player.stop(); src.player.start(); }
     } catch(e) {
-      // Fallback for Tone versions without restart() — try plain start()
-      try {
-        if (time !== undefined) src.player.start(time);
-        else src.player.start();
-      } catch(e2) { /* truly silent failure — give up on this trigger */ }
+      // Last-ditch: a bare start() (covers the rare stop()-threw case).
+      try { (time !== undefined) ? src.player.start(time) : src.player.start(); }
+      catch(e2) { /* truly silent failure — give up on this trigger */ }
     }
     return true;
   }
