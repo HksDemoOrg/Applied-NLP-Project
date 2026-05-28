@@ -15,10 +15,10 @@ import json
 import os
 import re
 
-# Import the existing Flask app and all shared helpers from server.py.
-# This registers all original routes automatically.
-import server
-from server import (
+# Import the Flask app and shared helpers from server_experiments.py.
+# server_experiments has Ollama support, /command-logicml, and all base routes.
+import server_experiments as server
+from server_experiments import (
     app,
     call_gemini,
     _build_plugin_memory_context,
@@ -28,7 +28,7 @@ from server import (
 
 # ─── Trajectory pool (loaded once at startup) ─────────────────────────────────
 
-_TRAJ_PATH = os.path.join(
+_TRAJ_PATH = os.environ.get('TRAJ_PATH') or os.path.join(
     os.path.dirname(os.path.abspath(__file__)),
     '..', '..', 'jarvis eval', 'results', 'exploration', 'trajectories.json',
 )
@@ -373,13 +373,20 @@ def handle_functional_icl():
         },
     }
 
-    # ICL injection — only on attempt 0 (first call, no prior errors yet)
-    icl_prefix = ''
+    # ICL injection — only on attempt 0 (first call, no prior errors yet).
+    # Client (run_path_icl.js --trajectories) may pass a pre-formatted icl_example
+    # using its own model-specific trajectory pool; use that if present, otherwise
+    # fall back to the server-loaded pool.
+    icl_prefix  = ''
     nearest     = None
+    icl_example = data.get('icl_example')
     if attempt == 0:
-        nearest = find_nearest_trajectory(text)
-        if nearest:
-            icl_prefix = '\n\n' + format_icl_example(nearest)
+        if icl_example:
+            icl_prefix = '\n\n' + icl_example
+        else:
+            nearest = find_nearest_trajectory(text)
+            if nearest:
+                icl_prefix = '\n\n' + format_icl_example(nearest)
 
     system_prompt = STE_REACT_SYSTEM_PROMPT + icl_prefix
 
@@ -411,14 +418,18 @@ def handle_functional_icl():
                             'attempt': attempt + 1,
                             'message': 'No valid API calls in Thought→Action response.'})
 
+        icl_source = (data.get('icl_source') if icl_example
+                      else (nearest['query'] if nearest else None))
+        icl_sim    = (data.get('icl_similarity', 0) if icl_example
+                      else (round(_token_jaccard(text, nearest['query']), 3) if nearest else 0))
         return jsonify({
-            'status':          'ok',
-            'calls':           calls,
-            'thought':         thought,
-            'attempt':         attempt + 1,
-            'tier':            'ste-icl',
-            'icl_source':      nearest['query'] if nearest else None,
-            'icl_similarity':  round(_token_jaccard(text, nearest['query']), 3) if nearest else 0,
+            'status':         'ok',
+            'calls':          calls,
+            'thought':        thought,
+            'attempt':        attempt + 1,
+            'tier':           'ste-icl',
+            'icl_source':     icl_source,
+            'icl_similarity': icl_sim,
         })
 
     except Exception as e:

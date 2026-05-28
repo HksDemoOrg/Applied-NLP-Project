@@ -1,0 +1,112 @@
+{
+  "plugins": {
+    "reverb": {
+      "confirmed": [
+        "Mix",
+        "PreDelay",
+        "DecayTime"
+      ],
+      "rejected": [
+        "DecayTime"
+      ],
+      "patterns": [
+        "The parameter names follow a case-sensitive convention.",
+        "parameter names follow a case-sensitive convention",
+        "parameter names may not exactly match the intended function, but can control related aspects of audio effects.",
+        "parameter names follow a case-sensitive format",
+        "Parameters are case-sensitive and use camelCase.",
+        "Parameters are set on a per-plugin basis.",
+        "parameters are case-sensitive and use camelCase",
+        "parameter names are case-sensitive and use camelCase",
+        "Parameters should be within specified ranges.",
+        "Parameters are specified as 'PluginName.ParameterName'",
+        "param names follow a case-sensitive format with camelCase convention",
+        "parameter names follow a case-sensitive 'camelCase' convention",
+        "parameter names follow a camelCase convention",
+        "parameters control aspects of the reverb effect, but 'size' is not a direct parameter name."
+      ]
+    },
+    "compressor": {
+      "confirmed": [
+        "Ratio",
+        "Lookahead",
+        "Release",
+        "Attack",
+        "Threshold"
+      ],
+      "rejected": [
+        "PreDelay"
+      ],
+      "patterns": [
+        "Parameters are set using the format 'pluginSetParam(\"channel\", \"plugin\", \"param\", value)'. The parameter names are case-sensitive.",
+        "Parameters are case-sensitive and may require specific values to achieve the desired effect.",
+        "Parameters are case-sensitive and use camelCase.",
+        "parameter names are case-sensitive and use camelCase convention",
+        "Parameter names are case-sensitive and must be spelled exactly as they appear in the plugin interface.",
+        "parameters are case-sensitive and use camelCase",
+        "Parameters are case-sensitive and require specific units (e.g., milliseconds for 'Release').",
+        "Parameter names are case-sensitive and use camelCase.",
+        "Parameters are case-sensitive and may require exact spelling.",
+        "Parameters are named after the instrument they affect (e.g., 'kick', 'snare') followed by the effect type ('compressor').",
+        "Parameters are typically named using descriptive words related to their function.",
+        "The parameter names follow a case-sensitive convention."
+      ]
+    },
+    "saturation": {
+      "confirmed": [
+        "Drive"
+      ],
+      "rejected": [
+        "Drive",
+        "Mix",
+        "Band1_Frequency",
+        "LowCut",
+        "HighCut",
+        "Tone",
+        "Steep"
+      ],
+      "patterns": [
+        "The parameter names follow a descriptive naming convention.",
+        "param names are case-sensitive and use camelCase",
+        "parameter names follow a case-sensitive convention",
+        "Plugin names are singular and describe the effect applied.",
+        "parameters are named after their effect, e.g., 'Drive' for saturation level.",
+        "Parameter names are case-sensitive and must be spelled exactly as they appear in the plugin's interface.",
+        "parameter names are case-sensitive and use camelCase",
+        "Parameters may have different names than expected; check documentation for accurate parameter names.",
+        "The saturation plugin does not have parameters named 'Band1_Frequency', 'LowCut', 'HighCut', 'Tone', or 'Steep'. The available parameters are 'Drive', 'Style', 'Tone', 'LowCut', 'HighCut', 'Punish', 'Steep', 'Thump', 'Output', and 'Mix'.",
+        "parameter names are case-sensitive and should match exactly as specified."
+      ]
+    },
+    "eq": {
+      "confirmed": [
+        "Band1_Frequency",
+        "Band1_Gain",
+        "Band1_Q"
+      ],
+      "rejected": [
+        "Mid",
+        "Frequency",
+        "Drive",
+        "Mix"
+      ],
+      "patterns": [
+        "Parameters are case-sensitive and follow a 'BandX_' prefix for frequency control.",
+        "Parameters are case-sensitive and may require specific naming conventions.",
+        "param names follow a 'BandX_Gain' format for EQ settings",
+        "param names follow a 'BandX_X' format where X is a number and the second part describes the parameter type",
+        "param names follow a 'BandX_X' format where X can be any parameter type",
+        "param names follow a 'BandX_Gain' format where X is the band number",
+        "param names follow a 'BandX_Gain' format for frequency bands",
+        "Parameters follow a 'BandX_Parameter' naming convention.",
+        "param names follow a 'BandX_X' format where X is the band number and _X_ is the parameter name",
+        "Parameter names follow a 'BandX_X' format where X can be Gain, Frequency, etc.",
+        "Parameters are named 'BandX_Frequency' and 'BandX_Gain', where X is a number.",
+        "param names follow a 'BandX_Gain' format for EQ plugins",
+        "param names follow a 'BandX_X' format where X is a number and the second part describes the parameter",
+        "param names follow a 'BandX_Parameter' format",
+        "parameters are named with 'Band' followed by a number and then the parameter type (e.g., Gain)"
+      ]
+    }
+  }
+}

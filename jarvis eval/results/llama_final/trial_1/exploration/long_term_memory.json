@@ -1,0 +1,68 @@
+{
+  "plugins": {
+    "reverb": {
+      "confirmed": [
+        "DecayTime",
+        "Mix",
+        "PreDelay",
+        "Size"
+      ],
+      "rejected": [
+        "WetMix"
+      ],
+      "patterns": [
+        "Reverb plugins may use different parameter names for similar functions, e.g., 'Mix' instead of 'WetMix'.",
+        "parameter names related to echo or delay are likely prefixed with 'Pre'"
+      ]
+    },
+    "compressor": {
+      "confirmed": [
+        "Ratio",
+        "Attack",
+        "Release"
+      ],
+      "rejected": [
+        "AttackTime",
+        "ReleaseTime",
+        "Ratio"
+      ],
+      "patterns": [
+        "some plugins use camelCase for parameter names, while others use underscores or exact words",
+        "threshold-related settings are likely 'Ratio' or 'Threshold', not 'Attack'",
+        "ratio is not a valid parameter for compressor, use attack instead"
+      ]
+    },
+    "saturation": {
+      "confirmed": [
+        "Drive",
+        "saturation"
+      ],
+      "rejected": [
+        "DriveLevel",
+        "Drive"
+      ],
+      "patterns": [
+        "saturation plugins may use 'Drive' for squashing level control, but values must be within a specific range (0-100%)"
+      ]
+    },
+    "eq": {
+      "confirmed": [
+        "Band1_Frequency",
+        "Band1_Gain",
+        "Band2_Gain",
+        "Band3_Q"
+      ],
+      "rejected": [
+        "HiCut",
+        "Band1_Gain",
+        "Band8_Gain",
+        "Band4_Gain",
+        "Band5_Gain"
+      ],
+      "patterns": [
+        "Low frequency parameters are named BandX_Frequency",
+        "Ableton EQ Eight uses 'BandX_Frequency' and 'BandX_Gain' for the first two bands, then 'BandX_Q' for subsequent bands"
+      ]
+    }
+  }
+}

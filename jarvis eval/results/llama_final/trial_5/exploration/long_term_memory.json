@@ -1,0 +1,64 @@
+{
+  "plugins": {
+    "reverb": {
+      "confirmed": [
+        "kick.reverb.Mix",
+        "snare.reverb.Mix",
+        "hihat.reverb.Mix",
+        "clap.reverb.Mix",
+        "kick.reverb.DecayTime",
+        "snare.reverb.DecayTime",
+        "hihat.reverb.DecayTime",
+        "clap.reverb.DecayTime",
+        "DecayTime",
+        "PreDelay",
+        "Mix"
+      ],
+      "rejected": [
+        "DecayTime",
+        "Attack",
+        "Punish",
+        "Thump"
+      ],
+      "patterns": [
+        "Reverb plugins may have out-of-range parameter values, requiring adjustment within a specific range (e.g., 0.1–10 s)",
+        "parameter names are exact and follow the format 'parameter name'",
+        "The reverb plugin type has a PreDelay parameter, but the compressor and saturation plugins do not have an Attack parameter"
+      ]
+    },
+    "compressor": {
+      "confirmed": [
+        "Ratio",
+        "Threshold",
+        "Attack"
+      ],
+      "rejected": [
+        "Threshold"
+      ],
+      "patterns": [
+        "Plugin parameter names may not match expected values or types, requiring careful consideration of plugin-specific naming conventions."
+      ]
+    },
+    "saturation": {
+      "confirmed": [
+        "Drive",
+        "saturation"
+      ],
+      "rejected": [],
+      "patterns": []
+    },
+    "eq": {
+      "confirmed": [
+        "Band1_Gain",
+        "Band1_Frequency"
+      ],
+      "rejected": [
+        "LowCut",
+        "Band1_HiCut"
+      ],
+      "patterns": [
+        "equalizer parameters are named BandX_Frequency, BandX_Gain, etc."
+      ]
+    }
+  }
+}
