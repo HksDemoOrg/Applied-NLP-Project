@@ -1,0 +1,16 @@
+{
+  "version": "jarvis-library-v1",
+  "songs": [
+    {
+      "id": "good_morning",
+      "title": "Good Morning",
+      "artist": "Kanye West",
+      "aliases": [
+        "good morning",
+        "graduation"
+      ],
+      "bpm": 91.0,
+      "path": "songs/good_morning/"
+    }
+  ]
+}

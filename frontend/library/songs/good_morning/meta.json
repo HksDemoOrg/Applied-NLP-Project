@@ -1,0 +1,21 @@
+{
+  "id": "good_morning",
+  "title": "Good Morning",
+  "artist": "Kanye West",
+  "aliases": [
+    "good morning",
+    "graduation"
+  ],
+  "bpm": 91.0,
+  "duration": 21.099,
+  "loop_window": {
+    "start": 125.214,
+    "end": 146.313
+  },
+  "stems": [
+    "drums",
+    "bass",
+    "other",
+    "vocals"
+  ]
+}
