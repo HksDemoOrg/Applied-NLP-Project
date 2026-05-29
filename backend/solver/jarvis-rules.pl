@@ -89,21 +89,16 @@ rule(lighter, channel, velocity, increase,     0.1).
 % ============================================
 
 % punchier
-% v0.9 demo bump: prior moves were too subtle to hear on a drum kit. Bigger
-% ratio + mid boost + velocity push so "punchier" actually sounds punchier.
-rule(punchier, compressor, attack,    decrease,     15).
-rule(punchier, compressor, ratio,     increase,     5).
-rule(punchier, compressor, threshold, increase,     8).
-rule(punchier, eq,         midGain,   increase,     6).
+rule(punchier, compressor, attack,    decrease,     10).
+rule(punchier, compressor, ratio,     increase,     2).
+rule(punchier, compressor, threshold, increase,     4).
+rule(punchier, eq,         midGain,   increase,     3).
 rule(punchier, eq,         midFreq,   set_absolute, 2500).
-rule(punchier, channel,    velocity,  increase,     0.2).
+rule(punchier, channel,    velocity,  increase,     0.15).
 
 % softer
-% v0.9 fix: previous attack/ratio moves read backward — faster attack +
-% higher ratio = more punch, not softer. Now: slower attack lets transients
-% pass through gently, lower ratio = less squashing.
-rule(softer, compressor, attack,   increase,  15).
-rule(softer, compressor, ratio,    decrease,  1).
+rule(softer, compressor, attack,   decrease,  15).
+rule(softer, compressor, ratio,    increase,  1).
 rule(softer, eq,         highCut,  decrease,  1000).
 rule(softer, channel,    velocity, decrease,  0.15).
 rule(softer, reverb,     wet,      increase,  0.1).
@@ -127,16 +122,13 @@ rule(crispy, compressor, attack,   decrease,     8).
 rule(crispy, compressor, ratio,    increase,     1).
 
 % crunchy
-% v0.9 demo: bumped midGain + ratio so the bite is audible from the back row.
-rule(crunchy, eq,         midGain,  increase,     5).
+rule(crunchy, eq,         midGain,  increase,     2).
 rule(crunchy, eq,         midFreq,  set_absolute, 1500).
-rule(crunchy, compressor, ratio,    increase,     4).
+rule(crunchy, compressor, ratio,    increase,     2).
 
 % distorted
-% v0.9 demo: doubled ratio bump and lowered threshold harder — at default
-% threshold -24 the prior delta barely squashed; now it pumps unmistakably.
-rule(distorted, compressor, ratio,     increase, 6).
-rule(distorted, compressor, threshold, decrease, 12).
+rule(distorted, compressor, ratio,     increase, 3).
+rule(distorted, compressor, threshold, decrease, 6).
 
 % muddy
 rule(muddy, eq,     midGain,  increase,     4).
@@ -156,8 +148,7 @@ rule(cleaner, compressor, ratio,    decrease,     1).
 % noisy — noise/saturation amounts tracked separately
 % (noise, saturation params exist in Jarvis types but are not
 %  EQ/compressor/reverb — solver emits setSaturation / setNoise calls)
-% v0.9 demo: bumped reverb push so the texture change is clearly audible.
-rule(noisy, reverb, wet, increase, 0.3).
+rule(noisy, reverb, wet, increase, 0.1).
 
 % crackling
 rule(crackling, eq, highCut, decrease, 4000).
@@ -168,19 +159,16 @@ rule(crackling, eq, highCut, decrease, 4000).
 % ============================================
 
 % more_reverb
-% v0.9 demo: doubled wet bump + decay bump. From a dry start, one cascade
-% step now lands at wet≈0.4 — unmistakable hall vs the prior subtle 0.2.
-rule(more_reverb, reverb, wet,   increase, 0.4).
-rule(more_reverb, reverb, decay, increase, 2.0).
+rule(more_reverb, reverb, wet,   increase, 0.2).
+rule(more_reverb, reverb, decay, increase, 1.0).
 
 % drier
 rule(drier, reverb, wet,   decrease, 0.2).
 rule(drier, reverb, decay, decrease, 0.5).
 
 % spacious
-% v0.9 demo: bigger wet + longer decay so "more space" sounds like a hall.
-rule(spacious, reverb, wet,     increase, 0.45).
-rule(spacious, reverb, decay,   increase, 3.0).
+rule(spacious, reverb, wet,     increase, 0.25).
+rule(spacious, reverb, decay,   increase, 1.5).
 rule(spacious, eq,     highCut, increase, 2000).
 
 % tighter
