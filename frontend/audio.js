@@ -21,7 +21,7 @@
 // snare transients above -24 dBFS. Inter-channel timing is preserved.
 // ─────────────────────────────────────────────
 
-let kickSynth, snareSynth, hihatSynth, clapSynth;
+let kickSynth, snareSynth, hihatSynth, clapSynth, clapSmack;
 // v0.8.15: master bus nodes. Declared at module scope so other files
 // (api.js, export.js, future master-FX UI) can poke at them. Built in
 // initSynths before any channel chain so createFxChain has a target.
@@ -63,7 +63,7 @@ async function initSynths() {
     masterLimiter.toDestination();
     masterBusIn = masterCompressor; // alias used by createFxChain below
 
-    function createFxChain(name, synth, initialVol) {
+    function createFxChain(name, synth, initialVol, preFx) {
       const eq = new Tone.EQ3({ low: 0, mid: 0, high: 0, lowFrequency: 400, highFrequency: 2500 });
       const filter = new Tone.Filter({ frequency: 20000, type: 'lowpass' });
       const compressor = new Tone.Compressor({ threshold: -24, ratio: 2, attack: 0.02, release: 0.25 });
@@ -90,9 +90,18 @@ async function initSynths() {
       // v0.8.15: terminate the per-channel chain at the master bus, not
       // at Tone.Destination. The master chain → Destination is wired
       // above before any channel is built.
-      synth.chain(eq, filter, compressor, distortion, reverb, gain, masterBusIn);
+      // preFx (optional) sits between the raw synth and the user-facing FX
+      // chain, shaping the source before eq/comp/etc. — e.g. the clap "smack"
+      // bandpass. It is NOT one of the user-controllable nodes, so sliders and
+      // pluginSetParam leave it alone. null for the other channels.
+      if (preFx) {
+        synth.chain(preFx, eq, filter, compressor, distortion, reverb, gain, masterBusIn);
+      } else {
+        synth.chain(eq, filter, compressor, distortion, reverb, gain, masterBusIn);
+      }
 
       toneNodes[name] = { synth, eq, filter, compressor, distortion, reverb, gain };
+      if (preFx) toneNodes[name].preFx = preFx;
     }
 
     kickSynth = new Tone.MembraneSynth({
@@ -120,9 +129,22 @@ async function initSynths() {
 
     clapSynth = new Tone.NoiseSynth({
       noise: { type:'pink' },
-      envelope: { attack:0.001, decay:0.09, sustain:0, release:0.04 }
+      // Decay sets the clap TAIL length; triggerClapBurst chokes the first
+      // slaps short and lets the final burst ring out this decay. v2: longer
+      // tail (0.13) for a fuller, more diffuse clap.
+      envelope: { attack:0.001, decay:0.13, sustain:0, release:0.04 }
     });
-    createFxChain('clap', clapSynth, CHANNEL_INIT_VOLS.clap);
+    // v3 "smack": a dedicated bandpass between the noise source and the FX
+    // chain. Pink noise alone reads as a diffuse "shh"; focusing its energy
+    // into the ~1.5 kHz crack band gives the burst the sharp hand-clap smack.
+    // Q ~1.2 (≈ one octave) keeps low-mid body and lets the slap transients
+    // through rather than sounding papery. Ear-tuning knobs: raise frequency
+    // for a sharper/thinner crack, raise Q for more resonant smack. Signal-
+    // backed frequency/Q re-seated via .value (suspended-context gotcha).
+    clapSmack = new Tone.Filter({ frequency: 1500, type: 'bandpass', Q: 1.2 });
+    clapSmack.frequency.value = 1500;
+    clapSmack.Q.value = 1.2;
+    createFxChain('clap', clapSynth, CHANNEL_INIT_VOLS.clap, clapSmack);
 
     synthsReady = true;
     initPlugins();
@@ -132,6 +154,25 @@ async function initSynths() {
 
 // `connectHeavyFx` removed — chain is fully wired at init.
 // Callers in api.js have been updated to no longer reference it.
+
+// 808/909-style clap: three tight noise slaps + one longer burst that rings
+// out as the diffuse tail — so the clap pad reads as an actual hand-clap, not a
+// single "shh". The synth is monophonic, so each retrigger chokes the previous;
+// that truncation is exactly what shortens the first three into slaps. Works on
+// any NoiseSynth (live clapSynth or the offline-export clap) — the caller passes
+// the base context time (Tone.now()+ε live, the scheduled `time` otherwise).
+function triggerClapBurst(synth, time, velocity) {
+  if (!synth) return;
+  const v = (typeof velocity === 'number') ? velocity : 1;
+  // v2: four tight slaps (denser, slightly humanized in spacing + level) then a
+  // final burst that rings the long decay as the diffuse tail. The mono synth
+  // chokes each slap short; only the last one is left to ring.
+  synth.triggerAttackRelease(0.05, time,          v);
+  synth.triggerAttackRelease(0.05, time + 0.009,  v * 0.9);
+  synth.triggerAttackRelease(0.05, time + 0.019,  v * 0.82);
+  synth.triggerAttackRelease(0.05, time + 0.030,  v * 0.78);
+  synth.triggerAttackRelease(0.18, time + 0.043,  v * 0.95); // diffuse tail
+}
 
 function triggerDrum(type, fromDetection = false) {
   if (!synthsReady || muted[type]) return;
@@ -154,7 +195,7 @@ function triggerDrum(type, fromDetection = false) {
       case 'kick':  kickSynth.triggerAttackRelease('C1', '8n'); break;
       case 'snare': snareSynth.triggerAttackRelease('16n'); break;
       case 'hihat': hihatSynth.triggerAttackRelease('32n'); break;
-      case 'clap':  clapSynth.triggerAttackRelease('16n'); break;
+      case 'clap':  triggerClapBurst(clapSynth, Tone.now() + 0.005, 1); break;
     }
   }
 

@@ -198,6 +198,13 @@ const FUNCTIONAL_KEYWORDS = [
   "unmute",
   "solo",
   "unsolo",
+  // Inflected forms — word-boundary matching means "unmuted" does NOT contain
+  // "unmute" as a \b-word, so without these an inflected bare verb matched no
+  // keyword and fell through to the subjective default (haywire cascade).
+  "muted",
+  "unmuted",
+  "soloed",
+  "unsoloed",
   "threshold",
   "ratio",
   "attack",
@@ -342,6 +349,11 @@ function extractMentionedChannel(lower) {
 // Matches a bare reference: "it", "that", "them", or "the same"/"the same one".
 const PRONOUN_RE = /\b(it|that|them|the\s+same(\s+one)?)\b/i;
 
+// A command that is JUST a toggle verb (optionally inflected): "mute",
+// "unmuted", "solo", "unsoloed". Used to infer lastChannel when the command
+// names neither a channel nor a pronoun.
+const BARE_TOGGLE_RE = /^(un)?(mute|solo)(s|d|ed|ing)?$/i;
+
 function resolvePronouns(cmd) {
   const lower = cmd.toLowerCase();
   const mentioned = extractMentionedChannel(lower);
@@ -351,6 +363,15 @@ function resolvePronouns(cmd) {
   }
   if (lastChannel && PRONOUN_RE.test(lower)) {
     const resolved = cmd.replace(PRONOUN_RE, `the ${lastChannel}`);
+    addLog("JARVIS", `(resolved "${cmd}" → "${resolved}")`, null);
+    return resolved;
+  }
+  // Bare toggle verb alone ("mute" / "unmuted" / "solo") with no channel and no
+  // pronoun → infer the last-named channel, so it routes functionally to that
+  // channel instead of falling through to the subjective cascade (which would
+  // otherwise run a haywire setVol/escalation).
+  if (lastChannel && BARE_TOGGLE_RE.test(lower.trim())) {
+    const resolved = `${cmd.trim()} the ${lastChannel}`;
     addLog("JARVIS", `(resolved "${cmd}" → "${resolved}")`, null);
     return resolved;
   }

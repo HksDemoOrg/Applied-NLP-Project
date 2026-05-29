@@ -354,6 +354,12 @@ function scheduleAllHits() {
 }
 
 function startPlayback() {
+  // B1 fix: wake the AudioContext from this user gesture. Without it, pressing
+  // ▶ on a cold/suspended context plays SILENTLY with no error (Chrome autoplay
+  // lock) — the worst on-stage failure. Pad presses already did this; now ▶ is
+  // a valid first-action warmup too. Fire-and-forget (never await — CLAUDE.md).
+  if (typeof Tone !== 'undefined') Tone.start().catch(() => {});
+
   const totalHits = Object.values(hitLog).reduce((a,b) => a+b.length, 0);
   if (totalHits === 0) {
     showToast('Nothing recorded yet');
@@ -494,7 +500,7 @@ function triggerSynthAt(type, time, velocity) {
       } catch (e) {}
       hihatSynth.triggerAttackRelease('32n', time, velocity);
       break;
-    case 'clap':  clapSynth.triggerAttackRelease('16n', time, velocity); break;
+    case 'clap':  triggerClapBurst(clapSynth, time, velocity); break;
   }
 }
 

@@ -67,7 +67,8 @@ async function _renderLoopOffline() {
     });
     const clap  = new Tone.NoiseSynth({
       noise: { type:'pink' },
-      envelope: { attack:0.001, decay:0.09, sustain:0, release:0.04 }
+      // Match the live clap (audio.js): decay = tail; triggerClapBurst shapes it. (v2)
+      envelope: { attack:0.001, decay:0.13, sustain:0, release:0.04 }
     });
     const synthByName = { kick, snare, hihat, clap };
 
@@ -105,7 +106,17 @@ async function _renderLoopOffline() {
       reverb.wet.value = 0;
       const gain      = new Tone.Gain(volumeToGain(vol));
       // v0.8.15: terminate at the offline master bus, not Destination.
-      synth.chain(eq, filter, comp, dist, reverb, gain, offlineMasterIn);
+      // v3: mirror the live clap "smack" bandpass (audio.js) — a pre-FX filter
+      // that shapes the noise into a crack before the user FX chain, so a
+      // rendered WAV matches playback.
+      if (name === 'clap') {
+        const smack = new Tone.Filter({ frequency: 1500, type: 'bandpass', Q: 1.2 });
+        smack.frequency.value = 1500;
+        smack.Q.value = 1.2;
+        synth.chain(smack, eq, filter, comp, dist, reverb, gain, offlineMasterIn);
+      } else {
+        synth.chain(eq, filter, comp, dist, reverb, gain, offlineMasterIn);
+      }
       offNodes[name] = { eq, filter, compressor: comp, distortion: dist, reverb, gain };
     }
     TRACKS.forEach(ch => buildChain(ch, synthByName[ch], projectState.channels[ch].volume));
@@ -224,7 +235,7 @@ async function _renderLoopOffline() {
               } catch (e) {}
               synthByName.hihat.triggerAttackRelease('32n', time, v);
               break;
-            case 'clap':  synthByName.clap.triggerAttackRelease('16n', time, v); break;
+            case 'clap':  triggerClapBurst(synthByName.clap, time, v); break;
           }
         }, `${tickPos}i`);
       });
