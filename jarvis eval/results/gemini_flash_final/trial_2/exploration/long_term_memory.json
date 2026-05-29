@@ -1,0 +1,77 @@
+{
+  "plugins": {
+    "reverb": {
+      "confirmed": [
+        "Mix",
+        "DecayTime",
+        "PreDelay"
+      ],
+      "rejected": [],
+      "patterns": [
+        "The reverb plugin uses 'Mix' to control the wet/dry balance.",
+        "Uses PascalCase for parameter names like DecayTime.",
+        "The 'Mix' parameter controls the wetness or dry/wet balance for the reverb plugin.",
+        "The reverb plugin uses PascalCase for the PreDelay parameter.",
+        "The reverb plugin uses 'Mix' as a valid parameter name for controlling the effect level.",
+        "The parameter for reverb tail length is named 'DecayTime'.",
+        "The reverb plugin uses 'Mix' as the parameter name for controlling wet/dry balance.",
+        "'DecayTime' is the parameter used to control the length of the reverb tail.",
+        "The reverb plugin uses 'DecayTime' to control the duration of the reverb tail."
+      ]
+    },
+    "compressor": {
+      "confirmed": [
+        "Ratio",
+        "Attack",
+        "Threshold",
+        "Release"
+      ],
+      "rejected": [],
+      "patterns": [
+        "The compressor plugin uses 'Ratio' for the compression ratio parameter.",
+        "The 'punch' setting maps to the 'Attack' parameter.",
+        "The compressor plugin uses 'Threshold' as a parameter name.",
+        "The compressor plugin uses 'Ratio' to set the compression ratio.",
+        "The compressor plugin uses PascalCase for parameter names such as 'Release'.",
+        "The term 'ceiling' in a compressor context maps to the 'Threshold' parameter.",
+        "The term 'punch' maps to the 'Attack' parameter in the compressor plugin.",
+        "The compressor plugin uses capitalized parameter names such as 'Ratio'."
+      ]
+    },
+    "saturation": {
+      "confirmed": [
+        "Drive",
+        "Tone",
+        "Mix",
+        "Output"
+      ],
+      "rejected": [],
+      "patterns": [
+        "The saturation plugin uses 'Drive' to control the drive/intensity level.",
+        "Saturation parameters follow PascalCase naming conventions.",
+        "The 'blend' parameter for saturation is mapped to 'Mix'.",
+        "The saturation plugin uses 'Output' for its output level parameter.",
+        "The saturation plugin uses 'Drive' to control the intensity or crunch of the effect.",
+        "The saturation plugin uses a 'Tone' parameter where higher values increase the brightness of the sound.",
+        "The term 'heat' maps to the 'Drive' parameter for saturation.",
+        "The 'Tone' parameter is the internal name for 'color' in the saturation plugin.",
+        "The term 'blend' maps to the 'Mix' parameter for the saturation plugin."
+      ]
+    },
+    "eq": {
+      "confirmed": [
+        "Band1_Gain",
+        "Band3_Q",
+        "Band4_Gain"
+      ],
+      "rejected": [
+        "Band1Gain"
+      ],
+      "patterns": [
+        "Ableton EQ Eight parameters use underscores between the band number and the attribute name.",
+        "EQ parameters follow the PascalCase format Band[N]_[Property], where Q represents the bandwidth/narrowness.",
+        "EQ parameters follow the naming convention Band[Number]_[Parameter]."
+      ]
+    }
+  }
+}
