@@ -83,16 +83,16 @@
     <div class="panel-section">
       <div class="panel-label">Test Pads  <span style="color:#333;font-size:8px;letter-spacing:1px;">(Q W E A)</span></div>
       <div class="pads-grid">
-        <div class="pad kick"  id="padKick"  onclick="manualHit('kick')">
+        <div class="pad kick"  id="padKick"  onpointerdown="manualHit('kick')" onpointerup="releaseHit('kick')" onpointerleave="releaseHit('kick')">
           <div class="pad-icon">🟠</div><div class="pad-name">KICK</div>
         </div>
-        <div class="pad snare" id="padSnare" onclick="manualHit('snare')">
+        <div class="pad snare" id="padSnare" onpointerdown="manualHit('snare')" onpointerup="releaseHit('snare')" onpointerleave="releaseHit('snare')">
           <div class="pad-icon">🟡</div><div class="pad-name">SNARE</div>
         </div>
-        <div class="pad hihat" id="padHihat" onclick="manualHit('hihat')">
+        <div class="pad hihat" id="padHihat" onpointerdown="manualHit('hihat')" onpointerup="releaseHit('hihat')" onpointerleave="releaseHit('hihat')">
           <div class="pad-icon">🟢</div><div class="pad-name">HI-HAT</div>
         </div>
-        <div class="pad clap"  id="padClap"  onclick="manualHit('clap')">
+        <div class="pad clap"  id="padClap"  onpointerdown="manualHit('clap')" onpointerup="releaseHit('clap')" onpointerleave="releaseHit('clap')">
           <div class="pad-icon">🟣</div><div class="pad-name">CLAP</div>
         </div>
       </div>
@@ -326,6 +326,7 @@
 <script src="llm.js"></script>
 <script src="export.js"></script>
 <script src="project.js"></script>
+<script src="library.js"></script>
 <script src="main.js"></script>
 </body>
 </html>

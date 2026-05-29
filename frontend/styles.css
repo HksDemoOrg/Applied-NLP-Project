@@ -338,7 +338,10 @@
     z-index: 2;
     /* v0.8.9: clickable to delete; widen on hover so the 5px target is reachable */
     cursor: pointer;
-    transition: width 0.08s ease, opacity 0.08s ease;
+    /* v0.9: transition removed. Under main-thread load (bursts of FX commands),
+       the animated width/opacity smeared the glowing markers into a blur. With
+       no transition they snap crisp instead of smearing. Hover/drag/selected
+       width changes are instant now — imperceptible for a 5px→9px target. */
   }
   .hit-marker:hover {
     width: 9px;

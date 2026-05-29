@@ -1,5 +1,5 @@
-// ─────────────────────────────────────────────
-// llm.js — command classifier + LLM routing (STE + subjective paths)
+﻿// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// llm.js â€” command classifier + LLM routing (STE + subjective paths)
 //
 // v0.8.9 changes
 //   - JARVIS_SYSTEM_PROMPT documents addHit / removeHit so the subjective
@@ -7,18 +7,18 @@
 //     the snare around 3 seconds" into precise API calls.
 //
 // v0.8.1 changes
-//   - Removed broken renderPatternAsHits (BPM-independent stepDur math —
+//   - Removed broken renderPatternAsHits (BPM-independent stepDur math â€”
 //     would have spread 16 steps across 16 seconds at 120 BPM = 8 bars).
 //     Sequencer covers this use case correctly. BAKE feature (Bug B
 //     phase 1) will replace it with BPM-aware logic when implemented.
 //   - Classifier disambiguates 'wet' / 'dry' which appeared in BOTH
 //     keyword lists. They now route functional when paired with a number
 //     ("set kick reverb wet to 25"), subjective otherwise ("make it wet").
-// ─────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
-// ─────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // VOICE CONTROL
-// ─────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 function toggleVoice() {
   voiceEnabled ? disableVoice() : enableVoice();
 }
@@ -82,7 +82,7 @@ function routeCmd(cmd) {
       "JARVIS",
       `Pattern set on ${binaryResult.channel}: ${binaryResult.steps.join(
         ""
-      )} — open the SEQUENCER tab and hit PLAY PATTERN`,
+      )} â€” open the SEQUENCER tab and hit PLAY PATTERN`,
       null
     );
     showToast(`${binaryResult.channel.toUpperCase()} pattern set`);
@@ -93,6 +93,12 @@ function routeCmd(cmd) {
     );
     return;
   }
+
+  // Pronoun / coreference resolution: "make it dirtier" after "mute the snare"
+  // → "make the snare dirtier". Updates lastChannel from explicit mentions and
+  // substitutes bare pronouns. Must run BEFORE classify so the resolved cmd
+  // (with explicit channel) routes/dispatches correctly downstream.
+  cmd = resolvePronouns(cmd);
 
   // Demo error triggers must reach the functional path regardless of how the
   // classifier would route the words (it defaults to subjective). Force it here.
@@ -109,7 +115,7 @@ function routeCmd(cmd) {
 
   addLog(
     "JARVIS",
-    `[${path.toUpperCase()}] → ${
+    `[${path.toUpperCase()}] â†’ ${
       path === "functional" ? "STE plugin path" : "subjective/descriptor path"
     }`,
     null
@@ -127,11 +133,11 @@ function routeCmd(cmd) {
   });
 }
 
-// ─────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // BINARY PATTERN PARSER
 // Recognizes 16-step binary patterns with optional channel prefix.
 // Returns { channel, steps } or null if not a pattern.
-// ─────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 function tryBinaryPattern(cmd) {
   const lower = cmd.toLowerCase().trim();
 
@@ -161,7 +167,7 @@ function tryBinaryPattern(cmd) {
     if (focusMode === "all") {
       addLog(
         "JARVIS",
-        'Pattern detected but no target — set focus to a channel first, or prefix with "kick:", "snare:", etc.',
+        'Pattern detected but no target â€” set focus to a channel first, or prefix with "kick:", "snare:", etc.',
         null
       );
       return null;
@@ -174,14 +180,14 @@ function tryBinaryPattern(cmd) {
   return { channel, steps };
 }
 
-// (renderPatternAsHits removed in v0.8.1 — its TIMELINE_S/16 step duration
-// was BPM-independent, which made the timeline render wrong at any BPM ≠ 60.
+// (renderPatternAsHits removed in v0.8.1 â€” its TIMELINE_S/16 step duration
+// was BPM-independent, which made the timeline render wrong at any BPM â‰  60.
 // Sequencer's pattern playback covers this use case. BAKE feature replacing
 // it is on the Bug B roadmap.)
 
-// ─────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // COMMAND CLASSIFIER
-// ─────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 const FUNCTIONAL_KEYWORDS = [
   "bpm",
   "tempo",
@@ -220,6 +226,23 @@ const FUNCTIONAL_KEYWORDS = [
   "velocity",
   "pattern",
   "noise",
+  // Hit-editing / note-entry vocabulary. Without these, concrete commands
+  // ("put a kick on beat 2", "remove the snare hit") matched no keyword and
+  // fell through to the subjective default → went to the backend, which can't
+  // place hits. These route them functional, where addHit/removeHit/moveHit
+  // live. Safe alongside descriptors ("make the kick punchier") because the
+  // hasSubjective check in classifyCommand precedes the hasFunctional one.
+  "kick",
+  "snare",
+  "hihat",
+  "hat",
+  "clap",
+  "beat",
+  "beats",
+  "step",
+  "steps",
+  "hit",
+  "hits",
   "clear",
   "reset",
 ];
@@ -268,6 +291,24 @@ const SUBJECTIVE_KEYWORDS = [
   "modern",
   "analog",
   "digital",
+  // v0.9: descriptors with Prolog rules that were missing from this list.
+  // Without them, "make the snare spacious" routed functional because "snare"
+  // is in FUNCTIONAL_KEYWORDS, so the cascade never fired. Adding here lets
+  // the unambiguous-subjective short-circuit win and reach Tier 1.
+  "spacious",
+  "crunchy",
+  "distorted",
+  "noisy",
+  "crackling",
+  "cleaner",
+  "shinier",
+  "drier",
+  "softer",
+  "louder",
+  "quieter",
+  "more reverb",
+  "higher pitch",
+  "lower pitch",
 ];
 
 // 'wet' and 'dry' appear in both lists. Treat them as functional when
@@ -276,8 +317,70 @@ const SUBJECTIVE_KEYWORDS = [
 // these ambiguous tokens, so the routing logic can disambiguate.
 const AMBIGUOUS_KEYWORDS = ["wet", "dry"];
 
+// ─────────────────────────────────────────────
+// PRONOUN / COREFERENCE RESOLUTION
+//
+// "Make it dirtier" after "mute the snare" should apply to the snare, not
+// default to whatever the cascade picks (kick in practice). Track the last
+// channel the user explicitly named; before classifying/dispatching, if the
+// current command has a bare pronoun ("it" / "that" / "them" / "the same")
+// and no explicit channel, substitute "the <lastChannel>" so downstream
+// (functional Gemini or subjective backend) sees an unambiguous target.
+// Classic dialogue-state-tracking trick — the NLP-paper-grade demo point.
+// ─────────────────────────────────────────────
+let lastChannel = null;
+
+function extractMentionedChannel(lower) {
+  for (const ch of ["kick", "snare", "hihat", "clap"]) {
+    if (new RegExp("\\b" + ch + "\\b").test(lower)) return ch;
+  }
+  // Common aliases that map onto hihat.
+  if (/\bhi[-\s]?hats?\b|\bhats?\b/.test(lower)) return "hihat";
+  return null;
+}
+
+// Matches a bare reference: "it", "that", "them", or "the same"/"the same one".
+const PRONOUN_RE = /\b(it|that|them|the\s+same(\s+one)?)\b/i;
+
+function resolvePronouns(cmd) {
+  const lower = cmd.toLowerCase();
+  const mentioned = extractMentionedChannel(lower);
+  if (mentioned) {
+    lastChannel = mentioned; // explicit channel → update context, no substitution
+    return cmd;
+  }
+  if (lastChannel && PRONOUN_RE.test(lower)) {
+    const resolved = cmd.replace(PRONOUN_RE, `the ${lastChannel}`);
+    addLog("JARVIS", `(resolved "${cmd}" → "${resolved}")`, null);
+    return resolved;
+  }
+  return cmd;
+}
+
+// Song-library commands ("use the drums from X", "pitch the synth up",
+// "match the tempo") must route FUNCTIONAL â€” the functional/STE path runs
+// direct against Gemini with the song catalog + library fns in its prompt.
+// The subjective path goes to the Flask backend, which knows nothing about
+// the library. Matches phrasing and any catalog song title/alias.
+function isSongReference(lower) {
+  if (/\b(drums?|synth|bass|vocals?|hats?|hi-?hats?|melody|lead|beat|loop|kit)\s+(from|of|out\s+of)\b/.test(lower)) return true;
+  if (/\buse\s+the\s+(drums?|synth|bass|vocals?|beat|loop)\b/.test(lower)) return true;
+  if (/\bpitch\s+(it|the|that|them|up|down)\b/.test(lower)) return true;
+  if (typeof libraryCatalog === "function") {
+    for (const s of libraryCatalog()) {
+      const names = [s.title, ...(s.aliases || [])]
+        .filter(Boolean)
+        .map((x) => String(x).toLowerCase());
+      if (names.some((n) => n.length > 2 && lower.includes(n))) return true;
+    }
+  }
+  return false;
+}
+
 function classifyCommand(cmd) {
   const lower = cmd.toLowerCase().trim();
+
+  if (isSongReference(lower)) return "functional";
 
   const hasNumber = /\b\d+(\.\d+)?\b/.test(lower);
   const hasExplicitSet =
@@ -291,7 +394,7 @@ function classifyCommand(cmd) {
     return re.test(lower);
   });
 
-  // Subjective triggers OTHER than 'wet'/'dry' — these are unambiguous
+  // Subjective triggers OTHER than 'wet'/'dry' â€” these are unambiguous
   // descriptor signals (punchier, darker, warmer, etc.).
   const hasUnambiguousSubjective = subjectiveMatches.some(
     (kw) => !AMBIGUOUS_KEYWORDS.includes(kw)
@@ -308,16 +411,16 @@ function classifyCommand(cmd) {
   if (hasExplicitSet && hasFunctional && !hasUnambiguousSubjective)
     return "functional";
 
-  // Mixed / ambiguous → subjective (it now emits pluginSetParam too)
+  // Mixed / ambiguous â†’ subjective (it now emits pluginSetParam too)
   if (hasSubjective) return "subjective";
   if (hasFunctional) return "functional";
 
   return "subjective";
 }
 
-// ─────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // PROMPTS
-// ─────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 const STE_SYSTEM_PROMPT = `You are Jarvis, an AI music production assistant.
 You control a drum machine through SIMULATED PLUGINS via a JavaScript API.
 Available channels: kick, snare, hihat, clap.
@@ -327,10 +430,10 @@ PLUGIN API (use this for ALL effect/parameter changes):
   pluginGetParams(channel, pluginType)
 
 Available plugin types per channel (use these strings for pluginType):
-  "reverb"     — a ValhallaRoom-style studio reverb
-  "compressor" — a FabFilter Pro-C-style dynamics compressor
-  "saturation" — a Decapitator-style analog saturation unit
-  "eq"         — an Ableton EQ Eight-style 8-band parametric EQ
+  "reverb"     â€” a ValhallaRoom-style studio reverb
+  "compressor" â€” a FabFilter Pro-C-style dynamics compressor
+  "saturation" â€” a Decapitator-style analog saturation unit
+  "eq"         â€” an Ableton EQ Eight-style 8-band parametric EQ
 
 Utility functions (non-plugin):
   setBpm(bpm)            // 40-300
@@ -338,28 +441,42 @@ Utility functions (non-plugin):
   toggleMute(channel)
   solo(channel)
 
+HIT EDITING (place/remove notes on the timeline):
+  addHit(channel, t, v?)        // place a hit at time t (seconds), optional velocity v (0..1, default 1)
+  removeHit(channel, t)         // remove the hit closest to t
+  moveHit(channel, fromT, toT)  // relocate the hit closest to fromT to toT
+  setHitVelocity(channel, t, v) // set velocity (0..1) of the hit closest to t
+  // Time is in musical seconds at reference BPM 120: 1 beat = 0.5s.
+  // Beat 1 = 0s, beat 2 = 0.5s, beat 3 = 1.0s, beat 4 = 1.5s. The loop is 8 bars = 32 beats = 16s.
+  // "put a kick on beats 1-4" => addHit('kick',0) addHit('kick',0.5) addHit('kick',1.0) addHit('kick',1.5)
+
+MASTER BUS (effects on the whole kit sum — no channel argument):
+  setMasterCompressor({ threshold, ratio, attack, release, knee }) // glue/tighten the mix; threshold in dB (negative)
+  setMasterLimiter({ threshold })                                  // brickwall ceiling to prevent clipping; threshold in dB
+  // "compress the master" / "glue the mix" / "tighten it" => setMasterCompressor(...).  "add a limiter" => setMasterLimiter(...).
+
 IMPORTANT: You do NOT know the exact parameter names for each plugin a priori.
 You must GUESS reasonable parameter names based on real-world knowledge of the named plugins
 (ValhallaRoom, FabFilter Pro-C, Decapitator, Ableton EQ Eight).
-If a call fails, the error message will list the available parameters — use that to correct.
+If a call fails, the error message will list the available parameters â€” use that to correct.
 
 RULES:
 - Respond ONLY with valid JavaScript API calls, one per line.
 - No explanation, no markdown, no backticks, no comments in your response.
-- Do NOT use setReverb, setCompressor, setDistortion, setEQ — use pluginSetParam.
+- Do NOT use setReverb, setCompressor, setDistortion, setEQ â€” use pluginSetParam.
 - If you cannot understand the command, respond with: log('I did not understand that command')`;
 
 const JARVIS_SYSTEM_PROMPT = `You are Jarvis, an AI music production assistant.
 You control a drum machine via a JavaScript API. Channels: kick, snare, hihat, clap.
 
-PRIMARY API — use pluginSetParam for ALL effect changes:
+PRIMARY API â€” use pluginSetParam for ALL effect changes:
   pluginSetParam(channel, pluginType, paramName, value)
 
 Plugin types and the real plugins they simulate (parameter names follow each plugin's conventions):
-  "reverb"     → ValhallaRoom         (params like Mix, DecayTime, Size, PreDelay, HiCut, Dampening)
-  "compressor" → FabFilter Pro-C      (params like Threshold, Ratio, Attack, Release, Knee, Style)
-  "saturation" → Decapitator          (params like Drive, Style, Tone, LowCut, HighCut, Punish, Mix)
-  "eq"         → Ableton EQ Eight     (params like Band{1-8}_Frequency, Band{N}_Gain, Band{N}_Q, Band{N}_Type, Band{N}_On)
+  "reverb"     â†’ ValhallaRoom         (params like Mix, DecayTime, Size, PreDelay, HiCut, Dampening)
+  "compressor" â†’ FabFilter Pro-C      (params like Threshold, Ratio, Attack, Release, Knee, Style)
+  "saturation" â†’ Decapitator          (params like Drive, Style, Tone, LowCut, HighCut, Punish, Mix)
+  "eq"         â†’ Ableton EQ Eight     (params like Band{1-8}_Frequency, Band{N}_Gain, Band{N}_Q, Band{N}_Type, Band{N}_On)
 
 UTILITY API (non-plugin):
   setBpm(bpm)                // 40-300
@@ -379,7 +496,7 @@ HIT EDITING (v0.8.9 / v0.8.12):
   setHitVelocity(channel, t, v) // set velocity (0..1) of the hit closest to t
   // At reference BPM 120, 1 beat = 0.5s. Beat 1 of bar 1 = 0s, beat 3 = 1.0s, etc.
   // The loop is 16 musical-seconds-at-120 = 32 beats = 8 bars of 4/4.
-  // hitLog entries are now {t, v} objects — v=1 is full strike, v=0.5 is half-strength.
+  // hitLog entries are now {t, v} objects â€” v=1 is full strike, v=0.5 is half-strength.
 
 MASTER BUS (v0.8.15):
   setMasterCompressor({ threshold, ratio, attack, release, knee }) // glue comp on the kit sum
@@ -388,23 +505,23 @@ MASTER BUS (v0.8.15):
   // limiter to prevent peaks/clipping. Threshold is in dB (negative).
 
 PROJECT I/O (v0.8.13 / v0.8.14 / v0.8.16):
-  exportLoopWav()  // render the loop offline → download .wav (samples included as of v0.8.16)
-  saveProject()    // serialize project → download .json
+  exportLoopWav()  // render the loop offline â†’ download .wav (samples included as of v0.8.16)
+  saveProject()    // serialize project â†’ download .json
   loadProject()    // open file picker, load a .json project
 
 HIT QUANTIZE (v0.8.10):
   quantizeHits(channel, gridDiv, amount)    // snap one channel's hits to nearest 1/gridDiv
   quantizeAllHits(gridDiv, amount)          // same, all channels at once
-  // gridDiv ∈ {4, 8, 16, 32} (default 16). amount ∈ 0..1 (default 1 = full snap, 0.5 = halfway).
+  // gridDiv âˆˆ {4, 8, 16, 32} (default 16). amount âˆˆ 0..1 (default 1 = full snap, 0.5 = halfway).
 
 TRANSLATING SUBJECTIVE DESCRIPTORS:
   Translate each descriptor into 1-4 pluginSetParam calls that achieve the sound.
-  Examples of the *mapping style* (NOT the exact parameter names — guess from the plugin conventions above):
-    "darker"   → lower an EQ high band's gain AND/OR lower the HiCut of the saturation
-    "warmer"   → add moderate saturation Drive, slight low-shelf boost
-    "punchier" → faster compressor Attack, higher Ratio
-    "wetter"   → raise reverb Mix
-    "lo-fi"    → add saturation, roll off high EQ, add a touch of reverb
+  Examples of the *mapping style* (NOT the exact parameter names â€” guess from the plugin conventions above):
+    "darker"   â†’ lower an EQ high band's gain AND/OR lower the HiCut of the saturation
+    "warmer"   â†’ add moderate saturation Drive, slight low-shelf boost
+    "punchier" â†’ faster compressor Attack, higher Ratio
+    "wetter"   â†’ raise reverb Mix
+    "lo-fi"    â†’ add saturation, roll off high EQ, add a touch of reverb
   Apply to ALL channels if no channel specified. Prefer small, musical values.
 
 RULES:
@@ -412,24 +529,54 @@ RULES:
 - No markdown, no backticks, no commentary.
 - If the command is ambiguous, respond: log('I did not understand that command')`;
 
-// ─────────────────────────────────────────────
-// STE PATH (functional commands → plugin API with retry + memory)
-// ─────────────────────────────────────────────
+// Built fresh per request (the catalog loads async after these consts exist).
+// Appended to the system prompt so Gemini can resolve a spoken song name to
+// its exact id and emit the right library call.
+function librarySection() {
+  let s = `
+
+SONG LIBRARY â€” compose from real songs:
+  useDrumsFrom(songId)               // load a song's full drum loop onto the kit; press play to hear it
+  loadSongStem(songId, stem, channel)// load one stem ('drums'|'bass'|'other'|'vocals') onto a channel
+  matchTempo()                       // set BPM to the most-recently-referenced song's tempo
+  setPitchShift(channel, semitones)  // pitch a loaded clip by N semitones, RELATIVE to current (varispeed)
+  // Resolve the user's spoken song name to the exact songId below BEFORE calling.
+  // "use the drums from <song>" â†’ useDrumsFrom('<id>')
+  // "pitch it up a bit" â†’ setPitchShift('<channel>', 2)   (negative to pitch down)`;
+  if (typeof libraryCatalog === "function" && libraryCatalog().length) {
+    const list = libraryCatalog()
+      .map(
+        (x) =>
+          `  - id:"${x.id}" title:"${x.title}" artist:"${x.artist}" aliases:[${(x.aliases || [])
+            .map((a) => `"${a}"`)
+            .join(",")}] bpm:${x.bpm}`
+      )
+      .join("\n");
+    s += `\n\nAVAILABLE SONGS (call with the id):\n${list}`;
+  } else {
+    s += `\n\n(No songs are currently loaded in the library.)`;
+  }
+  return s;
+}
+
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// STE PATH (functional commands â†’ plugin API with retry + memory)
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 const STE_MAX_RETRIES = 3;
 let lastSteTrace = null;
 
-// Functional path runs against Gemini directly in the browser, so — unlike the
-// backend cascade, which classifies server-side — it must classify its own
+// Functional path runs against Gemini directly in the browser, so â€” unlike the
+// backend cascade, which classifies server-side â€” it must classify its own
 // failures here. The returned strings MUST match keys in TIER_ERROR_LABEL
 // (ui.js) so renderTierError draws the same red box on both paths.
 // Two entry points mirror the two real failure sites in processFunctionalCmd:
-//   classifyGeminiHttpError — fetch resolved but the body carries data.error
-//   classifyGeminiThrow     — fetch rejected (network failure or our abort)
+//   classifyGeminiHttpError â€” fetch resolved but the body carries data.error
+//   classifyGeminiThrow     â€” fetch rejected (network failure or our abort)
 function classifyGeminiHttpError(errObj) {
   const code = errObj && errObj.code;
   if (code === 429) return "rate_limit"; // free-tier key is per-minute limited
   if (code === 503) return "unavailable";
-  return "api"; // 400/401/403/500/… — bad key, bad request, server error
+  return "api"; // 400/401/403/500/â€¦ â€” bad key, bad request, server error
 }
 function classifyGeminiThrow(err) {
   if (err && err.name === "AbortError") return "timeout";
@@ -441,12 +588,12 @@ function classifyGeminiThrow(err) {
 // an AbortController turns that into a classifiable `timeout`.
 const GEMINI_FETCH_TIMEOUT = 30000;
 
-// Demo seam for the functional path — the in-browser analogue of server.py's
+// Demo seam for the functional path â€” the in-browser analogue of server.py's
 // DEMO_ERROR_TRIGGERS. Each trigger injects a REALISTIC failure at the network
 // boundary (a Gemini-shaped error body, or a thrown error) and lets the real
 // detection + classifier run forward, so the demo exercises the same branch a
-// live error would. The wire itself is skipped → no quota burned.
-// `quota` is intentionally absent: real classification collapses 429→rate_limit,
+// live error would. The wire itself is skipped â†’ no quota burned.
+// `quota` is intentionally absent: real classification collapses 429â†’rate_limit,
 // so the quota label is demoed on the cascade path (server.py) where it's genuine.
 const DEMO_FN_ERROR_TRIGGERS = {
   "demo fn rate": {
@@ -469,7 +616,7 @@ async function processFunctionalCmd(cmd) {
   const url = geminiUrl();
   if (!url) {
     if (!ensureApiKey()) {
-      addLog("JARVIS", "No API key set. Click 🔑 KEY in the topbar.", null);
+      addLog("JARVIS", "No API key set. Click ðŸ”‘ KEY in the topbar.", null);
       return;
     }
   }
@@ -532,7 +679,7 @@ async function processFunctionalCmd(cmd) {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
-              system_instruction: { parts: [{ text: STE_SYSTEM_PROMPT }] },
+              system_instruction: { parts: [{ text: STE_SYSTEM_PROMPT + librarySection() }] },
               contents: history.map((m) => ({
                 role: m.role === "model" ? "model" : "user",
                 parts: [{ text: m.content }],
@@ -561,7 +708,7 @@ async function processFunctionalCmd(cmd) {
         .trim();
       attemptRec.code = code;
 
-      emitCode(`// ── STE attempt ${attempt + 1}: "${cmd}" ──\n${code}`);
+      emitCode(`// â”€â”€ STE attempt ${attempt + 1}: "${cmd}" â”€â”€\n${code}`);
 
       const result = executeCode(code);
 
@@ -570,7 +717,7 @@ async function processFunctionalCmd(cmd) {
         const label = attempt > 0 ? ` (after ${attempt + 1} attempts)` : "";
         addLog(
           "JARVIS",
-          `✓ Functional command executed${label}`,
+          `âœ“ Functional command executed${label}`,
           code.split("\n")[0]
         );
         renderSteTrace();
@@ -600,7 +747,7 @@ async function processFunctionalCmd(cmd) {
       if (attempt < STE_MAX_RETRIES) {
         addLog(
           "JARVIS",
-          `Attempt ${attempt + 1} failed — retrying...`,
+          `Attempt ${attempt + 1} failed â€” retrying...`,
           result.error
         );
         history.push({ role: "model", content: code });
@@ -627,16 +774,16 @@ async function processFunctionalCmd(cmd) {
   renderSteTrace();
 }
 
-// ─────────────────────────────────────────────
-// SUBJECTIVE PATH — now also goes through pluginSetParam
-// ─────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// SUBJECTIVE PATH â€” now also goes through pluginSetParam
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 async function processSubjectiveCmd(cmd) {
   if (USE_LOCAL_BACKEND) return processSubjectiveCmdBackend(cmd);
 
   const url = geminiUrl();
   if (!url) {
     if (!ensureApiKey()) {
-      addLog("JARVIS", "No API key set. Click 🔑 KEY in the topbar.", null);
+      addLog("JARVIS", "No API key set. Click ðŸ”‘ KEY in the topbar.", null);
       return;
     }
   }
@@ -677,7 +824,7 @@ async function processSubjectiveCmd(cmd) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          system_instruction: { parts: [{ text: JARVIS_SYSTEM_PROMPT }] },
+          system_instruction: { parts: [{ text: JARVIS_SYSTEM_PROMPT + librarySection() }] },
           contents: history.map((m) => ({
             role: m.role === "model" ? "model" : "user",
             parts: [{ text: m.content }],
@@ -703,7 +850,7 @@ async function processSubjectiveCmd(cmd) {
         .trim();
       attemptRec.code = code;
 
-      emitCode(`// ── "${cmd}" (attempt ${attempt + 1}) ──\n${code}`);
+      emitCode(`// â”€â”€ "${cmd}" (attempt ${attempt + 1}) â”€â”€\n${code}`);
 
       const result = executeCode(code);
 
@@ -740,7 +887,7 @@ async function processSubjectiveCmd(cmd) {
       if (attempt < STE_MAX_RETRIES) {
         addLog(
           "JARVIS",
-          `Attempt ${attempt + 1} failed — retrying...`,
+          `Attempt ${attempt + 1} failed â€” retrying...`,
           result.error
         );
         history.push({ role: "model", content: code });
@@ -767,12 +914,12 @@ async function processSubjectiveCmd(cmd) {
   renderSteTrace();
 }
 
-// ─────────────────────────────────────────────
-// SUBJECTIVE PATH — backend route (USE_LOCAL_BACKEND = true)
-// POSTs to LOGIC_LM_URL; backend runs Tier1→Tier2→Tier3 internally.
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// SUBJECTIVE PATH â€” backend route (USE_LOCAL_BACKEND = true)
+// POSTs to LOGIC_LM_URL; backend runs Tier1â†’Tier2â†’Tier3 internally.
 // On JS execution failure, retries with execution_error so backend can
 // issue a corrected Tier-3 response.
-// ─────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 async function processSubjectiveCmdBackend(cmd) {
   const state = getProjectState();
   const trace = {
@@ -805,7 +952,7 @@ async function processSubjectiveCmdBackend(cmd) {
       const data = await resp.json();
       document.getElementById("jarvis-thinking")?.remove();
 
-      // Per-attempt tier cascade (Tier 1→2→3 decision tree) for the trace panel
+      // Per-attempt tier cascade (Tier 1â†’2â†’3 decision tree) for the trace panel
       attemptRec.tierTrace = data.trace || null;
 
       if (data.status === "failed") {
@@ -825,7 +972,7 @@ async function processSubjectiveCmdBackend(cmd) {
 
       const tierLabel = data.tier ? ` [tier ${data.tier}]` : "";
       emitCode(
-        `// ── "${cmd}"${tierLabel} (attempt ${attempt + 1}) ──\n${code}`
+        `// â”€â”€ "${cmd}"${tierLabel} (attempt ${attempt + 1}) â”€â”€\n${code}`
       );
 
       const result = executeCode(code);
@@ -846,7 +993,7 @@ async function processSubjectiveCmdBackend(cmd) {
       if (attempt < STE_MAX_RETRIES - 1) {
         addLog(
           "JARVIS",
-          `Attempt ${attempt + 1} failed — retrying with backend...`,
+          `Attempt ${attempt + 1} failed â€” retrying with backend...`,
           result.error
         );
       } else {

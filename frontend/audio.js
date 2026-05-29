@@ -67,15 +67,24 @@ async function initSynths() {
       const eq = new Tone.EQ3({ low: 0, mid: 0, high: 0, lowFrequency: 400, highFrequency: 2500 });
       const filter = new Tone.Filter({ frequency: 20000, type: 'lowpass' });
       const compressor = new Tone.Compressor({ threshold: -24, ratio: 2, attack: 0.02, release: 0.25 });
-      const distortion = new Tone.Distortion({ distortion: 0 });
+      // v0.9: oversample '2x' (was '4x'). 4x on all four channels spiked the
+      // audio thread — applying several FX at once during playback could miss
+      // the render deadline and glitch (intermittent, load-dependent). The
+      // audible grit comes from the sqrt Drive curve in plugins.js, not from
+      // oversample, so 2x keeps the wow at ~half the CPU cost.
+      const distortion = new Tone.Distortion({ distortion: 0, oversample: '2x' });
       // v0.8.7: set wet explicitly after construction. Tone.js 14.x silently
       // ignores the `wet` option passed to Effect subclass constructors when
       // the AudioContext is still suspended at build time — the internal
       // Signal.setValueAtTime call is a no-op and .value reads back as 0.
       // Explicit post-construction assignment always sticks.
       distortion.wet.value = 1;
-      const reverb = new Tone.Freeverb({ roomSize: 0.5, dampening: 3000 });
+      const reverb = new Tone.Freeverb({ roomSize: 0.7, dampening: 1200 });
       reverb.wet.value = 0;
+      // Signal-backed (.roomSize, .dampening) — re-seat post-construction so
+      // the bigger/brighter hall sticks even if context was suspended at build.
+      reverb.roomSize.value = 0.7;
+      reverb.dampening.value = 1200;
       const gain = new Tone.Gain(volumeToGain(initialVol));
 
       // v0.8.15: terminate the per-channel chain at the master bus, not
@@ -103,6 +112,10 @@ async function initSynths() {
       resonance:4000, octaves:1.5,
       envelope: { attack:0.001, decay:0.035, release:0.01 }
     });
+    // Signal-backed `frequency` constructor option is silently dropped while
+    // the AudioContext is suspended (CLAUDE.md gotcha). Re-seat via `.value =`
+    // after construction so the base pitch sticks before any trigger.
+    hihatSynth.frequency.value = 400;
     createFxChain('hihat', hihatSynth, CHANNEL_INIT_VOLS.hihat);
 
     clapSynth = new Tone.NoiseSynth({
