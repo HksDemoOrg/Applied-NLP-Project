@@ -739,4 +739,8 @@ if __name__ == '__main__':
     print("  POST http://localhost:5000/command")
     print("  POST http://localhost:5000/command-baseline")
     print("  GET  http://localhost:5000/health")
-    app.run(port=5000, debug=True, threaded=False)
+    # use_reloader=False: keep debug error pages but stop Werkzeug's reloader
+    # from forking a second process. The reloader was the source of the
+    # recurring "N stale server.py procs" clutter (and the wrong-server-answers
+    # confusion). One process now; restart manually after editing rules/code.
+    app.run(port=5000, debug=True, threaded=False, use_reloader=False)
