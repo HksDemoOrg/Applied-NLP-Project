@@ -10,7 +10,7 @@
 //   libraryCatalog()                         — array of {id, title, artist, aliases, bpm}
 //   libraryFindSong(idOrAlias)               — returns the song record or null
 //   loadSongDrumPattern(songId, options?)    — replaces hitLog + loads per-pad samples
-//   loadSongStem(songId, stemType, channel)  — loads one stem onto one pad
+//   loadSongStem(songId, stemType, channel?) — loads one stem as a synced loop onto a pad (channel auto-picks)
 //   matchTempo()                             — setBpm to the last-referenced song's BPM
 //
 // Architecture
@@ -149,28 +149,73 @@ async function loadSongDrumPattern(songId, options = {}) {
   }
 }
 
-// Load one stem (drums/bass/other/vocals) onto one pad. Useful for the
-// compose-from-parts demo: "put the synth from Stronger on the clap pad".
+// What the user/LLM might call a stem -> the actual Demucs stem file.
+// "synth"/"melody"/"keys"/"lead" all live in the 'other' stem.
+const STEM_ALIASES = {
+  synth: 'other', synths: 'other', keys: 'other', key: 'other',
+  melody: 'other', lead: 'other', instrumental: 'other', instrument: 'other',
+  other: 'other', bass: 'bass', drum: 'drums', drums: 'drums',
+  vocal: 'vocals', vocals: 'vocals', voice: 'vocals', acapella: 'vocals',
+};
+
+// Pick a pad for a stem loop that won't stomp an already-loaded clip, and
+// never the drum-loop pad (kick) — so "the synth from X" layers OVER the drums.
+function _pickStemPad() {
+  for (const ch of ['snare', 'clap', 'hihat']) {
+    if (channelSource[ch] && !channelSource[ch].isClip) return ch;
+  }
+  return 'snare'; // all non-kick pads already hold clips — reuse the first
+}
+
+// Load ONE stem (synth='other'/bass/vocals/drums) as a synced LOOP onto a pad,
+// mirroring loadSongDrumLoop: isClip + a single hit at t=0 + BPM match. The
+// 8-bar stem fills exactly one transport cycle, so the t=0 trigger retriggers
+// it each loop. This is the compose-from-parts path: "use the synth from X".
+//   channel optional — omitted, a free non-kick pad is auto-picked so the
+//     layer sits on top of the drum loop rather than overwriting it.
+//   Stays in sync only while playback BPM == the stem's native BPM (no
+//     time-stretch), so only layer songs that share a BPM.
 async function loadSongStem(songId, stemType, channel) {
   const song = libraryFindSong(songId);
   if (!song) { addLog('JARVIS', `No song in library: "${songId}"`, null); return false; }
-  if (!TRACKS.includes(channel)) {
-    addLog('JARVIS', `Unknown channel: ${channel}`, null); return false;
-  }
+
+  const stem = STEM_ALIASES[String(stemType || '').toLowerCase().trim()] || stemType;
   const VALID_STEMS = ['drums', 'bass', 'other', 'vocals'];
-  if (!VALID_STEMS.includes(stemType)) {
-    addLog('JARVIS', `Unknown stem: ${stemType}. Try: ${VALID_STEMS.join(', ')}`, null);
+  if (!VALID_STEMS.includes(stem)) {
+    addLog('JARVIS', `Unknown stem: ${stemType}. Try: synth, bass, vocals, drums.`, null);
     return false;
   }
 
+  // Honour an explicit valid channel; otherwise auto-pick a free non-kick pad.
+  const ch = TRACKS.includes(channel) ? channel : _pickStemPad();
+
+  if (typeof pushUndo === 'function') pushUndo();
+
   const base = `library/${song.path || `songs/${song.id}/`}`;
   try {
-    const buf = await _fetchAudioBuffer(`${base}${stemType}.mp3`);
-    loadSampleFromBuffer(channel, buf, `${song.title} — ${stemType}`);
+    const buf = await _fetchAudioBuffer(`${base}${stem}.mp3`);
+    loadSampleFromBuffer(ch, buf, `${song.title} — ${stem}`);
+    if (channelSource[ch]) channelSource[ch].isClip = true; // render as waveform clip
+
+    // One trigger at the top of the loop; the 8-bar stem fills one cycle.
+    if (hitLog[ch]) hitLog[ch].length = 0;
+    hitLog[ch].push(makeHit(0, 1));
+
+    // Same-BPM constraint (no time-stretch): a no-op when a 91 BPM loop is
+    // already loaded; a different-BPM song would drift the others.
+    if (typeof song.bpm === 'number') setBpm(Math.round(song.bpm));
+
+    if (typeof renderAllMarkers === 'function') renderAllMarkers(ch);
+    if (typeof isPlaying !== 'undefined' && isPlaying && typeof scheduleAllHits === 'function') {
+      scheduleAllHits();
+    }
+
     currentSong = song;
-    addLog('JARVIS', `${channel.toUpperCase()} ← ${stemType} from "${song.title}"`, null);
-    emitCode(`loadSongStem('${song.id}', '${stemType}', '${channel}')`);
-    showToast(`${channel} ← ${stemType}`);
+    addLog('JARVIS',
+      `${ch.toUpperCase()} ← ${stem} loop from "${song.title}" — ${song.artist} (${Math.round(song.bpm)} BPM). Press ▶ to hear it.`,
+      null);
+    emitCode(`loadSongStem('${song.id}', '${stem}', '${ch}')`);
+    showToast(`${ch} ← ${song.title} ${stem}`);
     return true;
   } catch (e) {
     addLog('JARVIS', `Stem load failed: ${e.message}`, null);

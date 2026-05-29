@@ -537,7 +537,10 @@ function librarySection() {
 
 SONG LIBRARY â€” compose from real songs:
   useDrumsFrom(songId)               // load a song's full drum loop onto the kit; press play to hear it
-  loadSongStem(songId, stem, channel)// load one stem ('drums'|'bass'|'other'|'vocals') onto a channel
+  loadSongStem(songId, stem, channel)// load ONE stem as a synced LOOP onto a pad (like useDrumsFrom, for non-drum parts). stem: 'other'(=synth/keys/melody/lead) | 'bass' | 'vocals' | 'drums'. channel is OPTIONAL - omit it and a free non-kick pad is auto-picked so the layer sits on top of the drums.
+  //   "use the synth/melody from <song>" -> loadSongStem('<id>', 'other')   (synth lives in the 'other' stem)
+  //   "add the bass from <song>"         -> loadSongStem('<id>', 'bass')
+  //   Only layer parts from DIFFERENT songs when they share a BPM (no time-stretch); each song's bpm is listed below.
   matchTempo()                       // set BPM to the most-recently-referenced song's tempo
   setPitchShift(channel, semitones)  // pitch a loaded clip by N semitones, RELATIVE to current (varispeed)
   // Resolve the user's spoken song name to the exact songId below BEFORE calling.

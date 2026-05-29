@@ -275,7 +275,7 @@ function buildApi() {
     },
     // Song library (compose-from-parts). Underlying fns live in library.js.
     useDrumsFrom:  (id)      => { useDrumsFrom(id);        codeLog('ok', `// useDrumsFrom('${id}') ✓`); },
-    loadSongStem:  (id,s,ch) => { loadSongStem(id, s, ch); codeLog('ok', `// loadSongStem('${id}', '${s}', '${ch}') ✓`); },
+    loadSongStem:  (id,s,ch) => { loadSongStem(id, s, ch); codeLog('ok', `// loadSongStem('${id}', '${s}'${ch ? `, '${ch}'` : ''}) ✓`); },
     matchTempo:    ()        => { matchTempo();            codeLog('ok', `// matchTempo() ✓`); },
     setPitchShift: (ch, semi)=> { setPitchShift(ch, semi); codeLog('ok', `// setPitchShift('${ch}', ${semi}) ✓`); },
     log: (msg) => codeLog('info', `// ${msg}`),
