@@ -1,0 +1,90 @@
+{
+  "plugins": {
+    "reverb": {
+      "confirmed": [
+        "Mix",
+        "DecayTime",
+        "PreDelay"
+      ],
+      "rejected": [],
+      "patterns": [
+        "The reverb plugin uses 'Mix' for the wet/dry balance.",
+        "The reverb plugin uses 'DecayTime' to control the tail length.",
+        "The reverb plugin uses PascalCase for parameter names.",
+        "The 'Mix' parameter is used to control the wet/dry balance for the reverb plugin.",
+        "DecayTime controls the length of the reverb tail in seconds.",
+        "The reverb plugin uses 'Mix' to control the wet/dry balance.",
+        "The 'reverb' plugin uses 'DecayTime' to control the duration of the reverb tail.",
+        "The 'Mix' parameter controls the wet/dry balance for the reverb plugin.",
+        "The reverb plugin uses 'DecayTime' to control the duration of the effect."
+      ]
+    },
+    "compressor": {
+      "confirmed": [
+        "Ratio",
+        "Threshold",
+        "Attack",
+        "Release"
+      ],
+      "rejected": [],
+      "patterns": [
+        "The 'squeeze' or ratio parameter is named 'Ratio'.",
+        "The compressor plugin uses 'Ratio' to control the compression amount or squeeze factor.",
+        "The compressor plugin uses 'Threshold' as a parameter name.",
+        "The compressor plugin uses 'Attack' as the parameter name for attack time.",
+        "The compressor plugin uses PascalCase for parameter names such as 'Release'.",
+        "The compressor plugin uses 'Threshold' as a valid parameter name.",
+        "The compressor plugin uses 'Ratio' as a valid parameter name.",
+        "The compressor plugin uses capitalized parameter names such as 'Attack'."
+      ]
+    },
+    "saturation": {
+      "confirmed": [
+        "Drive",
+        "Tone",
+        "Mix",
+        "Output"
+      ],
+      "rejected": [
+        "Grit",
+        "OutputLevel"
+      ],
+      "patterns": [
+        "The saturation plugin uses 'Drive' for intensity and follows Decapitator-style parameter naming including Style, Punish, and Thump.",
+        "The saturation plugin uses 'Tone' as a valid parameter name for controlling frequency balance.",
+        "The saturation plugin uses 'Mix' as the parameter name for blend or dry/wet controls.",
+        "The saturation plugin uses 'Output' for volume control and includes parameters like Drive, Style, Tone, and Punish.",
+        "The term 'grit' maps to the 'Drive' parameter for the saturation plugin.",
+        "The 'Mix' parameter is used to control the blend or percentage setting for the saturation plugin.",
+        "The saturation plugin uses 'Output' as the parameter name for controlling volume or gain.",
+        "The 'grit' or intensity of saturation is controlled by the 'Drive' parameter.",
+        "The saturation plugin uses 'Tone' as a parameter name for adjusting timbre.",
+        "The 'Mix' parameter controls the blend/dry-wet ratio for the saturation plugin.",
+        "The 'Output' parameter is used to control the volume level after processing in the saturation plugin.",
+        "'Drive' is the parameter used to control intensity or 'heat' in the saturation plugin."
+      ]
+    },
+    "eq": {
+      "confirmed": [
+        "Band2_Frequency",
+        "Band2_Gain",
+        "Band4_Frequency",
+        "Band4_Q",
+        "Band8_Frequency",
+        "Band8_Gain"
+      ],
+      "rejected": [
+        "Band2Freq",
+        "Band2Gain",
+        "Band4_Resonance"
+      ],
+      "patterns": [
+        "Parameters follow a 'BandN_Property' naming convention using underscores and full property names like Frequency and Gain.",
+        "EQ parameters follow a Band[N]_[Property] naming convention.",
+        "The EQ plugin uses numbered bands, where Band4 corresponds to the high frequency band.",
+        "The EQ plugin uses 'Q' instead of 'Resonance' for band sharpness, following the naming convention BandX_Q.",
+        "EQ parameters use 'BandX_Frequency' and 'BandX_Gain' naming conventions."
+      ]
+    }
+  }
+}

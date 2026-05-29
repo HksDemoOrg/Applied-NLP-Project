@@ -1,0 +1,70 @@
+{
+  "plugins": {
+    "reverb": {
+      "confirmed": [
+        "Mix",
+        "DecayTime"
+      ],
+      "rejected": [],
+      "patterns": [
+        "The reverb plugin uses 'Mix' for the wet/dry balance.",
+        "Uses PascalCase for parameter names such as DecayTime.",
+        "The reverb plugin uses 'Mix' as the parameter name for controlling the effect amount.",
+        "The parameter for reverb length is named 'DecayTime'.",
+        "The reverb plugin uses 'Mix' as the parameter name for controlling effect intensity.",
+        "DecayTime is the parameter used to control the reverb tail or length.",
+        "The 'Mix' parameter is used to control the wet/dry balance or intensity of the reverb plugin.",
+        "DecayTime is the parameter used to control the length of the reverb tail.",
+        "DecayTime is used to control the length of the reverb tail."
+      ]
+    },
+    "compressor": {
+      "confirmed": [
+        "Ratio",
+        "Attack",
+        "Threshold",
+        "Release",
+        "Knee"
+      ],
+      "rejected": [],
+      "patterns": [
+        "The compressor uses 'Ratio' to control the compression ratio or squeeze.",
+        "The compressor plugin uses 'Attack' to control the attack time.",
+        "The compressor plugin uses PascalCase for parameter names.",
+        "The compressor plugin uses PascalCase for parameter names such as 'Knee'.",
+        "The compressor plugin uses 'Ratio' as a parameter name for setting the compression ratio.",
+        "The compressor plugin uses standard parameter names like 'Attack' to control transient response.",
+        "The term 'punch' maps to the 'Attack' parameter in the compressor plugin.",
+        "The term 'squish' maps to the 'Ratio' parameter.",
+        "The compressor plugin uses 'Ratio' as a parameter name."
+      ]
+    },
+    "saturation": {
+      "confirmed": [
+        "Drive",
+        "Tone",
+        "Mix",
+        "Output"
+      ],
+      "rejected": [
+        "Color"
+      ],
+      "patterns": [
+        "The saturation plugin uses 'Drive' as the parameter name for heat or intensity.",
+        "The saturation plugin uses 'Tone' for tonal character and rejects 'Color', while exposing parameters like Style, Punish, and Thump.",
+        "The 'blend' control for saturation is mapped to the 'Mix' parameter.",
+        "The saturation plugin uses 'Output' for its output level parameter.",
+        "The 'Drive' parameter is used to control saturation intensity, mapping to terms like 'grit' or 'crank'.",
+        "The saturation plugin uses 'Drive' as a valid parameter name to control the amount of saturation.",
+        "The saturation plugin uses 'Drive' to control the intensity or heat of the effect.",
+        "Tone controls the brightness or timbre of the saturation effect.",
+        "The 'Drive' parameter is used to control the amount of harmonic distortion or grit."
+      ]
+    },
+    "eq": {
+      "confirmed": [],
+      "rejected": [],
+      "patterns": []
+    }
+  }
+}
