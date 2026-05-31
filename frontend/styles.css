@@ -208,6 +208,16 @@
     border-radius: 50%; background: var(--lime); cursor: pointer;
   }
 
+  /* v0.8.18: clip-alignment nudge buttons */
+  .nudge-row { display: flex; align-items: center; gap: 6px; margin-bottom: 7px; }
+  .nudge-btn {
+    font-family: 'DM Mono'; font-size: 11px; line-height: 1; color: var(--lime);
+    background: #1a1a2e; border: 1px solid var(--border); border-radius: 4px;
+    width: 30px; height: 20px; padding: 0; cursor: pointer;
+  }
+  .nudge-btn:hover  { background: #24243a; }
+  .nudge-btn:active { background: var(--lime); color: #0a0a14; }
+
   /* Center */
   .center-area { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
 

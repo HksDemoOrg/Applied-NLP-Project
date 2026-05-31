@@ -11,6 +11,44 @@
       ],
       "bpm": 91.0,
       "path": "songs/good_morning/"
+    },
+    {
+      "id": "flashing_lights",
+      "title": "Flashing Lights",
+      "artist": "Kanye West",
+      "aliases": [
+        "flashing lights",
+        "kanye",
+        "kanye west"
+      ],
+      "bpm": 64.0,
+      "path": "songs/flashing_lights/"
+    },
+    {
+      "id": "creepin",
+      "title": "Creepin'",
+      "artist": "The Weeknd, Metro Boomin & 21 Savage",
+      "aliases": [
+        "creepin",
+        "creeping",
+        "the weeknd",
+        "the weekend",
+        "creepin acapella"
+      ],
+      "bpm": 64.0,
+      "path": "songs/creepin/"
+    },
+    {
+      "id": "thriller",
+      "title": "Thriller",
+      "artist": "Michael Jackson",
+      "aliases": [
+        "thriller",
+        "michael jackson",
+        "mj"
+      ],
+      "bpm": 64.0,
+      "path": "songs/thriller/"
     }
   ]
 }

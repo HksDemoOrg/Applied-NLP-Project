@@ -59,6 +59,18 @@ document.addEventListener('keydown', e => {
     case '3': setFocus('hihat');  break;
     case '4': setFocus('clap');   break;
     case '0': setFocus('all');    break;
+    // v0.8.18: nudge a loaded clip earlier '[' / later ']' to align it by ear.
+    // Targets the focused channel; if none is focused, the first pad holding a
+    // loaded clip. Auto-repeats while held, so you can slide it into place.
+    case '[':
+    case ']': {
+      const step = (e.key === '[') ? -0.05 : 0.05;
+      const ch = (focusMode && focusMode !== 'all')
+        ? focusMode
+        : TRACKS.find(t => channelSource[t] && channelSource[t].isClip);
+      if (ch && typeof nudgeClip === 'function') nudgeClip(ch, step);
+      break;
+    }
   }
 });
 

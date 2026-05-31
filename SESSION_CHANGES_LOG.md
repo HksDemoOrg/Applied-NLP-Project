@@ -6,8 +6,8 @@
 ---
 
 ## Git state at last update
-- **Committed + pushed this session:** `ec13a4c`, `9b4eb83` (merge), `8b5a2b4`.
-- **Uncommitted (working tree):** `frontend/api.js`, `frontend/audio.js`, `frontend/library.js`, `frontend/llm.js`, `frontend/sequencer.js`, `frontend/index.html`, `frontend/tests/06_song_pitch_routing.js`, and new files `frontend/DEMO_SCRIPT.md`, `frontend/tests/07_bake_pattern.js`, `SESSION_CHANGES_LOG.md`.
+- **Committed + pushed this session:** `ec13a4c`, `9b4eb83` (merge), `8b5a2b4`, **`64d6724`** (removeStem + make808 + bake-to-timeline + demo-script rewrite + this log).
+- **Uncommitted:** only this log's own status refresh below. Working tree otherwise clean (`origin/main == main`).
 - Untracked by design (dead diagnostics): `frontend/scripts/_classify_proto.py`, `_probe_bands.py`.
 
 ---
@@ -33,7 +33,8 @@
 - The 429 said `limit: 5`. Hit it after 6 quick commands in ~24s. The STE retry loop can burn 2–4 of those by itself, and the frontend has no 429 backoff.
 - Updated memory `gemini-key-free-tier-rate-limit.md` + `MEMORY.md` index line.
 
-## 6. 📝 `frontend/DEMO_SCRIPT.md` (new) — full presenter script
+## 6. ✅ `frontend/DEMO_SCRIPT.md` — full presenter script (commit `64d6724`)
+> Rewritten to weave in the new features: bake + 808 in Part B, removeStem in Part C; budget/closing/safety/panic updated.
 - **Order:** research-first (A: Logic-LM subjective cascade + coreference, then STE plugin discovery) → B: app functionality → C: layering finale (the wow).
 - Rate-limit-aware **[FREE]/[GEMINI]** tags; exact step-by-step UI actions (tabs, buttons, keys, type-vs-speak); per-beat narration + fallbacks; pre-flight checklist; "Safety assets" (how to make/use the `.json` + `.wav`); panic recovery.
 - **Verified against the code** via a 4-agent review workflow; fixed 5 inaccuracies (⏹ doesn't unload stems; ▶ now warms audio too; coreference log shows the full rewritten command; real input placeholder; mute/unmute is a toggle pair).
@@ -48,19 +49,19 @@
 ## 8. 🔎 BPM / time-stretch answer
 - There is **no time-stretch/warp** anywhere. `matchTempo` moves the project clock to a library song's BPM; `setPitchShift` is varispeed (pitch+tempo together). Layering only stays in sync at a **shared BPM**.
 
-## 9. 📝 `removeStem` — unload a loaded loop/sample (NEW feature)
+## 9. ✅ `removeStem` — unload a loaded loop/sample (NEW feature, commit `64d6724`)
 - **What:** unload a loaded synth/drum loop (or drag-dropped sample) and revert the pad to its synth. Targets by **stem** (`'drums'/'synth'/'bass'/'vocals'`), **channel** (`'kick'/'snare'/'hihat'/'clap'`), or **`'all'`**.
 - **Files:** `library.js` (`removeStem` + `_unloadChannel`, reusing `resetChannelToSynth`), `api.js` (exposed in `buildApi`), `llm.js` (classifier routes "remove/unload/take off … synth/drums/…" → functional; documented in `librarySection`), `tests/06` (routing assertions).
 - **Use:** voice/chat "remove the synth/drums/bass/vocals/kick…/everything", editor `removeStem('synth')`, or right-click a pad (already worked).
 - **Checks:** all 7 suites pass; `node --check` clean.
 
-## 10. 📝 `make808` — 808 / bassy kick mode (NEW feature)
+## 10. ✅ `make808` — 808 / bassy kick mode (NEW feature, commit `64d6724`)
 - **What:** reshapes the kick MembraneSynth into a long, deep 808-style sub boom (longer decay/release, deeper pitch sweep, +8 dB sub EQ on the kick). **Fully reversible** — `make808(false)` restores the exact pre-808 values (snapshotted on enable). Touches only kick synth params + the kick's `eq.low` Signal; no chain rewiring, no trigger-site/scheduling changes; other instruments untouched.
 - **Files:** `audio.js` (`make808` + state), `api.js` (`buildApi`), `llm.js` (classifier routes "808"/"bassy"/"bassier" → functional; documented in `STE_SYSTEM_PROMPT`), `tests/06` (routing assertions).
 - **Use:** voice/chat "make it more like an 808" / "make the kick bassy" / "normal kick", or editor `make808(true)` / `make808(false)`.
 - **Checks:** all 7 suites pass; `node --check` clean. NOT ear-verified yet (tune the values in `audio.js make808` if too much/little).
 
-## 11. 📝 `bakePatternToTimeline` — sequencer pattern → timeline/playlist (NEW feature)
+## 11. ✅ `bakePatternToTimeline` — sequencer pattern → timeline/playlist (NEW feature, commit `64d6724`)
 - **What:** materializes the 16-step Sequencer pattern onto the main timeline as editable hits, so the sequenced beat plays with ▶ (the inverse of `quantizeChannelToPattern`). The 1-bar grid is repeated across the 8-bar loop. Positions use the **reference-120 frame** (step=0.125s, bar=2s, 8 bars) — the correct fix for the v0.8.1 `renderPatternAsHits` BPM bug. Replaces hits only on channels with a non-empty pattern; **skips loaded loop-stems** (`isClip`) so it never clobbers a song loop; one undo step.
 - **Files:** `sequencer.js` (`bakePatternToTimeline`), `api.js` (`buildApi`), `llm.js` (`"bake"` added to FUNCTIONAL_KEYWORDS + documented in `STE_SYSTEM_PROMPT`), `index.html` (↧ BAKE TO TIMELINE button in the Sequencer toolbar), new test `tests/07_bake_pattern.js` + routing assertions in `tests/06`.
 - **Use:** the **↧ BAKE TO TIMELINE** button (Sequencer tab), voice/chat "bake the pattern" / "bring the pattern into the playlist", or editor `bakePatternToTimeline()`.
@@ -73,7 +74,30 @@
 - Killed the stray `:8000` static server when asked to free the PC.
 
 ## Open / not done
-- Commit the uncommitted work (DEMO_SCRIPT.md, removeStem, make808).
-- Ear-verify: clap v3, make808, the FX `softer`/`punchier` deltas.
+- Ear-verify: clap v3, make808, the FX `softer`/`punchier` deltas, and the bake/808/removeStem beats live.
+- Live mic/audio rehearsal of the rewritten demo script (yours).
 - Apply the low-risk glitch fixes (optional, post-rehearsal).
 - The live mic/audio pass + rehearsal (yours).
+
+---
+
+# ===== NEW SESSION (2026-06-01, demo day) =====
+
+## 12. ✅ `nudgeClip` — move a loaded clip in time to align overlapping stems (NEW feature)
+- **What:** shifts a loaded clip's single trigger earlier(−)/later(+) within the loop so clips from different songs can be lined up **by ear**. `deltaSec` is timeline-seconds at ref-120 (0.5 = one beat, 0.125 = one 16th). No-ops on synth pads / pads with no clip; preserves velocity; one undo step per nudge. Reuses the existing battle-tested `moveHit` (clamp → pushUndo → makeHit → renderAllMarkers reflows the waveform → scheduleAllHits reschedules live → emitCode).
+- **UI / control:** new **"Align Clips"** panel (left rail) with ◀/▶ per pad; **`[` / `]`** keys nudge the focused channel (or the first loaded clip if none focused); editor/LLM `nudgeClip(ch, deltaSec)`. Buttons `this.blur()` so Space still toggles play.
+- **Files:** `api.js` (`nudgeClip` standalone + `buildApi` wrapper), `index.html` (Align Clips panel), `styles.css` (`.nudge-row` / `.nudge-btn`), `main.js` (`[`/`]` in the keydown switch), new test `tests/08_nudge_clip.js` (20 assertions: move, velocity-preserve, clamp both edges, no-op when pinned, guards for non-clip/empty/missing source).
+- **Built via 2 read-only verification workflows:** (a) confirmed the loop model — cycle = **1920/BPM s**, `Tone.Player` loop=false (trailing silence), clip longer than cycle is hard-choked, `setBpm` only changes the retrigger interval (native-rate playback); (b) scoped the feature, found `moveHit` already exists + wired to timeline drag.
+- **Checks:** all **9** suites pass; `node --check` clean; frontend serves 200. **NOT yet live-verified in the browser.**
+
+## 13. ✅ 3-song demo library — Flashing Lights / Creepin' / Thriller
+- **Added** to `library/index.json`: `flashing_lights` (synth → `other.mp3`, ~19s), `creepin` (acapella → `vocals.mp3`, ~29s), `thriller` (instrumental → `other.mp3`, ~5s). Commands: "use the synth from flashing lights" / "use the acapella from creepin" / "use the instrumental from thriller".
+- **All three `bpm: 64.0`** — deliberate: loop cycle = 1920/64 = **30 s ≥ the longest clip (29 s)**, so none truncates regardless of load order (last-loaded clip sets project BPM). 64 BPM is only the re-sync window; clips play at native speed.
+- **Caveat (carried):** native tempo + different keys → a **loose layered collage** that restarts together each cycle, not a beat/key-locked mashup. Short clips have trailing silence (Thriller ≈5 s sound + ~25 s silence). Tighter feel = higher BPM but truncates the acapella tail (by-ear call).
+
+## 14. 📝 `frontend/DEMO_RUNSHEET.md` (new) — action-only presenter run-sheet
+- Paper framing stripped; every step = **PRESS / COMMAND / EXPECT / SAY**, plus a **Step 0** opening. EXPECT lines are the verification spec for catching where the app behaves differently. (PDF generated for phone; PDFs left untracked.)
+
+## Infra / housekeeping this session
+- Backend (`127.0.0.1:5000`, tier2) + static server (`:8000`) restarted and left running.
+- Scratch utils (untracked by `_`-prefix convention): `frontend/scripts/_md_to_html.py` (md→PDF via headless Edge), `_trim_loop.py` (ffmpeg 8-bar loop trimmer).

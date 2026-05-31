@@ -278,6 +278,8 @@ function buildApi() {
     loadSongStem:  (id,s,ch) => { loadSongStem(id, s, ch); codeLog('ok', `// loadSongStem('${id}', '${s}'${ch ? `, '${ch}'` : ''}) ✓`); },
     matchTempo:    ()        => { matchTempo();            codeLog('ok', `// matchTempo() ✓`); },
     setPitchShift: (ch, semi)=> { setPitchShift(ch, semi); codeLog('ok', `// setPitchShift('${ch}', ${semi}) ✓`); },
+    // v0.8.18: shift a loaded clip earlier(-)/later(+) in the loop to align it.
+    nudgeClip:     (ch, d)   => { nudgeClip(ch, d);        codeLog('ok', `// nudgeClip('${ch}', ${d}) ✓`); },
     removeStem:    (t)       => { removeStem(t);           codeLog('ok', `// removeStem('${t}') ✓`); },
     make808:       (on)      => { make808(on);             codeLog('ok', `// make808(${on === false ? 'false' : 'true'}) ✓`); },
     bakePatternToTimeline: () => { bakePatternToTimeline(); codeLog('ok', `// bakePatternToTimeline() ✓`); },
@@ -295,6 +297,26 @@ function setPitchShift(channel, deltaSemitones) {
   const curSemis = 12 * Math.log2(p.playbackRate || 1);
   p.playbackRate = Math.pow(2, (curSemis + deltaSemitones) / 12);
   addLog('JARVIS', `Pitched ${channel} ${deltaSemitones >= 0 ? '+' : ''}${deltaSemitones} st (now ${Math.round(curSemis + deltaSemitones)} st).`, null);
+  return true;
+}
+
+// v0.8.18: nudge a loaded clip earlier(-)/later(+) within the loop so that
+// overlapping clips (e.g. drums + synth + acapella from different songs) can be
+// aligned by ear. deltaSec is in timeline-seconds at reference-120
+// (0.5 = one beat, 0.125 = one 16th). Rides the clip's single t=0 trigger and
+// reuses moveHit, which clamps to [0, TIMELINE_S], preserves velocity, pushes
+// undo, reflows the waveform, and reschedules live during playback. No-ops on a
+// pad with no loaded clip (so it won't disturb a synth pad or a drum pattern).
+function nudgeClip(channel, deltaSec) {
+  const src = channelSource[channel];
+  if (!src || !src.isClip || !hitLog[channel] || !hitLog[channel].length) {
+    addLog('JARVIS', `No loaded clip on ${channel} to move.`, null);
+    return false;
+  }
+  const fromT = hitT(hitLog[channel][0]);
+  const toT = clamp(fromT + (Number(deltaSec) || 0), 0, TIMELINE_S);
+  if (toT === fromT) return false; // already pinned at the lane edge
+  moveHit(channel, fromT, toT); // re-renders + reschedules + emitCode + undo
   return true;
 }
 

@@ -126,6 +126,32 @@
       </div>
     </div>
 
+    <!-- v0.8.18: Align loaded clips — nudge a clip earlier/later in the loop so
+         overlapping song stems line up by ear. No-ops on pads with no clip. -->
+    <div class="panel-section">
+      <div class="panel-label">Align Clips  <span style="color:#333;font-size:8px;letter-spacing:1px;">(focus + [ ])</span></div>
+      <div class="nudge-row">
+        <span class="vol-label">KICK</span>
+        <button type="button" class="nudge-btn" title="kick clip earlier"  onclick="nudgeClip('kick',-0.05);this.blur()">◀</button>
+        <button type="button" class="nudge-btn" title="kick clip later"    onclick="nudgeClip('kick',0.05);this.blur()">▶</button>
+      </div>
+      <div class="nudge-row">
+        <span class="vol-label">SNARE</span>
+        <button type="button" class="nudge-btn" title="snare clip earlier" onclick="nudgeClip('snare',-0.05);this.blur()">◀</button>
+        <button type="button" class="nudge-btn" title="snare clip later"   onclick="nudgeClip('snare',0.05);this.blur()">▶</button>
+      </div>
+      <div class="nudge-row">
+        <span class="vol-label">HIHAT</span>
+        <button type="button" class="nudge-btn" title="hihat clip earlier" onclick="nudgeClip('hihat',-0.05);this.blur()">◀</button>
+        <button type="button" class="nudge-btn" title="hihat clip later"   onclick="nudgeClip('hihat',0.05);this.blur()">▶</button>
+      </div>
+      <div class="nudge-row">
+        <span class="vol-label">CLAP</span>
+        <button type="button" class="nudge-btn" title="clap clip earlier"  onclick="nudgeClip('clap',-0.05);this.blur()">◀</button>
+        <button type="button" class="nudge-btn" title="clap clip later"    onclick="nudgeClip('clap',0.05);this.blur()">▶</button>
+      </div>
+    </div>
+
     <!-- Sensitivity + BPM (also need IDs for code-driven sync + clearSession reset) -->
     <div class="panel-section">
       <div class="panel-label">Sensitivity</div>
