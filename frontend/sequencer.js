@@ -233,6 +233,57 @@ function quantizeAllToPattern() {
 }
 
 // ─────────────────────────────────────────────
+// BAKE — materialize the 16-step sequencer pattern onto the main timeline
+// (the "playlist"), so the sequenced beat becomes editable hits that play with
+// ▶. Inverse of quantizeChannelToPattern. The grid is one bar of 16th notes;
+// the timeline loop is 8 bars (TIMELINE_S at reference BPM 120), so the bar is
+// repeated across all 8 bars. Positions are in reference-120 musical seconds
+// (same frame as quantizeHits + scheduling), so it's correct at ANY playback
+// BPM — this is the fixed version of the v0.8.1 renderPatternAsHits, which used
+// a BPM-independent TIMELINE_S/16 step that rendered wrong at BPM != 60.
+// Replaces hits only on channels that have a non-empty pattern; skips loaded
+// loop-stems (isClip) so it never clobbers a song loop. One undo step.
+// ─────────────────────────────────────────────
+function bakePatternToTimeline() {
+  const stepSec = _gridStepSec(16);                 // 0.125s — a 16th at ref-120
+  const barSec  = stepSec * 16;                      // 2.0s — one bar
+  const numBars = Math.max(1, Math.round(TIMELINE_S / barSec)); // 8
+
+  if (typeof startBatch === 'function') startBatch();
+  let baked = 0, channelsHit = 0;
+  TRACKS.forEach(ch => {
+    const pat = projectState.channels[ch] && projectState.channels[ch].pattern;
+    if (!pat || !pat.some(s => s)) return;           // skip empty patterns
+    // Never clobber a loaded loop-stem (it rides a single t=0 clip trigger).
+    if (typeof channelSource !== 'undefined' && channelSource[ch] && channelSource[ch].isClip) {
+      addLog('JARVIS', `Skipped ${ch} — it holds a loaded loop, not a synth.`, null);
+      return;
+    }
+    if (typeof pushUndo === 'function') pushUndo();   // no-op inside the batch
+    hitLog[ch].length = 0;                            // replace this channel's hits
+    for (let b = 0; b < numBars; b++) {
+      for (let i = 0; i < 16; i++) {
+        if (pat[i]) { hitLog[ch].push(makeHit(b * barSec + i * stepSec, 1)); baked++; }
+      }
+    }
+    hitLog[ch].sort((a, b2) => hitT(a) - hitT(b2));
+    if (typeof renderAllMarkers === 'function') renderAllMarkers(ch);
+    channelsHit++;
+  });
+  if (typeof endBatch === 'function') endBatch();
+
+  if (channelsHit === 0) {
+    addLog('JARVIS', 'No sequencer pattern to bake — click some steps in the Sequencer tab first.', null);
+    return false;
+  }
+  if (typeof isPlaying !== 'undefined' && isPlaying && typeof scheduleAllHits === 'function') scheduleAllHits();
+  addLog('JARVIS', `Baked the pattern onto the timeline — ${baked} hits across ${channelsHit} channel(s). Press ▶ to play it from the timeline.`, null);
+  emitCode('bakePatternToTimeline()');
+  showToast('Pattern → timeline');
+  return true;
+}
+
+// ─────────────────────────────────────────────
 // v0.8.10 — QUANTIZE HITS (snap-in-place, preserves multi-bar timing)
 //
 // Different from quantizeChannelToPattern above: that function folds

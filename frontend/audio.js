@@ -174,6 +174,59 @@ function triggerClapBurst(synth, time, velocity) {
   synth.triggerAttackRelease(0.18, time + 0.043,  v * 0.95); // diffuse tail
 }
 
+// ── 808 kick mode ────────────────────────────────────────────────────────
+// Reshapes the kick MembraneSynth into a long, deep 808-style sub boom and
+// boosts the kick channel's low EQ. FULLY REVERSIBLE: make808(false) restores
+// the exact pre-808 values (snapshotted on enable, so it preserves whatever
+// the kick was — factory or user-tweaked). Touches only synth envelope params
+// + the kick's existing EQ.low Signal — no chain rewiring, no trigger-site or
+// scheduling changes — so live/playback paths are structurally unaffected and
+// every other instrument is untouched.
+let kick808On = false;
+let _kick808Saved = null;
+
+function make808(on = true) {
+  if (!kickSynth) return false;
+  const want = !(on === false || on === 'false' || on === 0 || on === 'off');
+  const kEq = (toneNodes.kick && toneNodes.kick.eq) ? toneNodes.kick.eq : null;
+
+  if (want && !kick808On) {
+    _kick808Saved = {
+      decay:      kickSynth.envelope.decay,
+      release:    kickSynth.envelope.release,
+      octaves:    kickSynth.octaves,
+      pitchDecay: kickSynth.pitchDecay,
+      eqLow:      kEq ? kEq.low.value : 0,
+    };
+    kickSynth.envelope.decay   = 0.85;  // long boom (was ~0.28 = punchy)
+    kickSynth.envelope.release = 0.4;
+    kickSynth.octaves          = 8;     // deeper pitch sweep into the sub
+    kickSynth.pitchDecay       = 0.05;  // snappy drop to the low fundamental
+    if (kEq) kEq.low.value     = 8;     // +8 dB sub-bass shelf
+    kick808On = true;
+    if (typeof addLog === 'function')   addLog('JARVIS', 'Kick → 808 mode (deep sub boom).', null);
+    if (typeof showToast === 'function') showToast('KICK ← 808');
+    if (typeof emitCode === 'function') emitCode('make808(true)');
+    return true;
+  }
+
+  if (!want && kick808On) {
+    const s = _kick808Saved || {};
+    if (typeof s.decay === 'number')      kickSynth.envelope.decay = s.decay;
+    if (typeof s.release === 'number')    kickSynth.envelope.release = s.release;
+    if (typeof s.octaves === 'number')    kickSynth.octaves = s.octaves;
+    if (typeof s.pitchDecay === 'number') kickSynth.pitchDecay = s.pitchDecay;
+    if (kEq && typeof s.eqLow === 'number') kEq.low.value = s.eqLow;
+    kick808On = false;
+    if (typeof addLog === 'function')   addLog('JARVIS', 'Kick → normal (808 off).', null);
+    if (typeof showToast === 'function') showToast('KICK ← normal');
+    if (typeof emitCode === 'function') emitCode('make808(false)');
+    return true;
+  }
+
+  return false; // already in the requested state
+}
+
 function triggerDrum(type, fromDetection = false) {
   if (!synthsReady || muted[type]) return;
 

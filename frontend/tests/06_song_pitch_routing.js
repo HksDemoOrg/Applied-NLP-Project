@@ -71,6 +71,28 @@ route('make the kick warmer',              'make the kick warmer',              
 route('warmer kick',                       'warmer kick',                       'subjective');
 route('make the snare spacious',           'make the snare spacious',           'subjective');
 
+console.log('\n--- Remove/unload a loaded loop → functional (removeStem) ---');
+route('remove the synth',                  'remove the synth',                  'functional');
+route('remove the drums',                  'remove the drums',                  'functional');
+route('take off the bass',                 'take off the bass',                 'functional');
+route('unload the vocals',                 'unload the vocals',                 'functional');
+route('get rid of the synth loop',         'get rid of the synth loop',         'functional');
+route('remove everything',                 'remove everything',                 'functional');
+// Must NOT steal a pure descriptor that happens to lack a remove verb:
+route('make the snare muddy (not remove)', 'make the snare muddy',              'subjective');
+
+console.log('\n--- 808 / bassy kick → functional (make808) ---');
+route('make it more like an 808',          'make it more like an 808',          'functional');
+route('make the kick an 808',              'make the kick an 808',              'functional');
+route('make the kick bassy',               'make the kick bassy',               'functional');
+route('bassier kick',                      'bassier kick',                      'functional');
+route('normal kick (undo 808)',            'turn the 808 off',                  'functional');
+
+console.log('\n--- Bake sequencer pattern → timeline → functional ---');
+route('bake the pattern',                  'bake the pattern',                  'functional');
+route('bring the pattern into the playlist','bring the pattern into the playlist','functional');
+route('put the pattern on the timeline',   'put the pattern on the timeline',   'functional');
+
 console.log('\n--- Coreference + pitch combo (resolvePronouns → classify) ---');
 // "pitch it up" after naming the kick should resolve "it" → "the kick" and
 // still route functional — the on-stage coreference + pitch-by-voice beat.

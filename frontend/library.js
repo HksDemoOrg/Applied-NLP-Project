@@ -297,6 +297,65 @@ function matchTempo() {
 // stale anchor. Not wired to any UI yet.
 function clearSongContext() { currentSong = null; }
 
+// Unload a loaded loop/sample and revert that pad to its synth — the inverse of
+// useDrumsFrom / loadSongStem (and drag-drop). Reuses resetChannelToSynth
+// (samples.js), which is also what right-clicking a pad does.
+//   target: a stem type/alias ('drums'/'synth'/'bass'/'vocals'/'melody'/…),
+//           a channel ('kick'/'snare'/'hihat'/'clap'), or 'all'/'everything'.
+// Returns true if anything was removed.
+function _unloadChannel(ch) {
+  const src = channelSource[ch];
+  if (!src || src.mode !== 'sample') return false;
+  // A loop-stem rides a single t=0 trigger in hitLog; clear it so the pad goes
+  // fully silent. A drag-dropped drum-voice (isClip=false) may carry a real
+  // hand-made pattern — leave that hitLog alone, just revert the source.
+  if (src.isClip && hitLog[ch]) hitLog[ch].length = 0;
+  resetChannelToSynth(ch); // stops/disposes the player, re-renders markers
+  return true;
+}
+
+function removeStem(target) {
+  const t = String(target || '').toLowerCase().trim();
+
+  if (!t || t === 'all' || t === 'everything') {
+    let n = 0;
+    for (const ch of TRACKS) if (_unloadChannel(ch)) n++;
+    addLog('JARVIS', n ? `Removed ${n} loaded loop${n === 1 ? '' : 's'}.` : 'Nothing loaded to remove.', null);
+    emitCode(`removeStem('all')`);
+    return n > 0;
+  }
+
+  // Explicit channel (incl. hi-hat aliases).
+  let ch = TRACKS.includes(t) ? t : (/^hi[-\s]?hats?$/.test(t) || t === 'hat' || t === 'hats' ? 'hihat' : null);
+  if (ch) {
+    const ok = _unloadChannel(ch);
+    addLog('JARVIS', ok ? `Removed the ${ch} loop.` : `Nothing loaded on ${ch}.`, null);
+    if (ok) emitCode(`removeStem('${ch}')`);
+    return ok;
+  }
+
+  // Stem type / alias → canonical stem → find the pad whose clip is that stem.
+  const canonical = STEM_ALIASES[t] || t; // synth→other, drum→drums, etc.
+  if (['drums', 'bass', 'other', 'vocals'].includes(canonical)) {
+    const suffix = `— ${canonical}`;
+    for (const c of TRACKS) {
+      const src = channelSource[c];
+      if (src && src.mode === 'sample' && typeof src.sampleName === 'string' &&
+          src.sampleName.toLowerCase().endsWith(suffix)) {
+        _unloadChannel(c);
+        addLog('JARVIS', `Removed the ${target} loop (was on ${c}).`, null);
+        emitCode(`removeStem('${canonical}')`);
+        return true;
+      }
+    }
+    addLog('JARVIS', `No ${target} loop is currently loaded.`, null);
+    return false;
+  }
+
+  addLog('JARVIS', `Don't know what "${target}" is — try "remove the synth", "remove the drums", a channel name, or "remove all".`, null);
+  return false;
+}
+
 // Called from main.js init — kept as a separate function so init order is
 // explicit in main.js rather than relying on a top-level fetch racing the
 // rest of init.

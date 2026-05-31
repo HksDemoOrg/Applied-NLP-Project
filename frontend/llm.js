@@ -252,6 +252,7 @@ const FUNCTIONAL_KEYWORDS = [
   "hits",
   "clear",
   "reset",
+  "bake",
 ];
 
 const SUBJECTIVE_KEYWORDS = [
@@ -403,6 +404,16 @@ function classifyCommand(cmd) {
 
   if (isSongReference(lower)) return "functional";
 
+  // Unloading a loaded loop/sample → functional (removeStem lives there). Matches
+  // a remove/unload verb paired with a stem or channel word: "remove the synth",
+  // "take off the bass", "unload the drums". ("clear" already routes functional.)
+  if (/\b(remove|unload|delete|get\s+rid\s+of|take\s+off|drop)\b.*\b(everything|all|synths?|keys?|melody|lead|instrumental|drums?|bass|vocals?|voice|acapella|loops?|stems?|samples?|kick|snare|hi[-\s]?hats?|hats?|clap)\b/.test(lower))
+    return "functional";
+
+  // "make it (more like) an 808" / "make the kick bassy" → functional (make808
+  // reshapes the kick synth; it's a frontend call, not a Prolog descriptor).
+  if (/\b808s?\b/.test(lower) || /\bbass(y|ier)\b/.test(lower)) return "functional";
+
   const hasNumber = /\b\d+(\.\d+)?\b/.test(lower);
   const hasExplicitSet =
     /\b(set|change|adjust|turn|move|make it)\b.*\b(to|at|by)\b/.test(lower);
@@ -461,6 +472,8 @@ Utility functions (non-plugin):
   setVol(channel, vol)   // 0-100
   toggleMute(channel)
   solo(channel)
+  make808(on)           // on=true: turn the kick into a deep, long 808-style sub boom; on=false: restore the normal punchy kick. "make it more like an 808" / "make the kick bassy" => make808(true); "normal kick" / "undo the 808" => make808(false).
+  bakePatternToTimeline()// write the 16-step Sequencer pattern onto the main timeline as hits (repeated across the 8-bar loop), so the sequenced beat plays with ▶. "bake the pattern" / "bring the pattern into the timeline/playlist" / "put the pattern on the timeline" => bakePatternToTimeline().
 
 HIT EDITING (place/remove notes on the timeline):
   addHit(channel, t, v?)        // place a hit at time t (seconds), optional velocity v (0..1, default 1)
@@ -564,6 +577,10 @@ SONG LIBRARY â€” compose from real songs:
   //   Only layer parts from DIFFERENT songs when they share a BPM (no time-stretch); each song's bpm is listed below.
   matchTempo()                       // set BPM to the most-recently-referenced song's tempo
   setPitchShift(channel, semitones)  // pitch a loaded clip by N semitones, RELATIVE to current (varispeed)
+  removeStem(target)                 // UNLOAD a loaded song loop/sample from its pad (inverse of useDrumsFrom/loadSongStem). NOT for turning off effects. target = a stem ('drums'/'synth'/'bass'/'vocals'), a channel ('kick'/'snare'/'hihat'/'clap'), or 'all'.
+  //   "remove the synth" / "take off the synth" -> removeStem('synth')
+  //   "remove the drums"                         -> removeStem('drums')
+  //   "remove everything" / "clear all the loops"-> removeStem('all')
   // Resolve the user's spoken song name to the exact songId below BEFORE calling.
   // "use the drums from <song>" â†’ useDrumsFrom('<id>')
   // "pitch it up a bit" â†’ setPitchShift('<channel>', 2)   (negative to pitch down)`;

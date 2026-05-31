@@ -278,6 +278,9 @@ function buildApi() {
     loadSongStem:  (id,s,ch) => { loadSongStem(id, s, ch); codeLog('ok', `// loadSongStem('${id}', '${s}'${ch ? `, '${ch}'` : ''}) ✓`); },
     matchTempo:    ()        => { matchTempo();            codeLog('ok', `// matchTempo() ✓`); },
     setPitchShift: (ch, semi)=> { setPitchShift(ch, semi); codeLog('ok', `// setPitchShift('${ch}', ${semi}) ✓`); },
+    removeStem:    (t)       => { removeStem(t);           codeLog('ok', `// removeStem('${t}') ✓`); },
+    make808:       (on)      => { make808(on);             codeLog('ok', `// make808(${on === false ? 'false' : 'true'}) ✓`); },
+    bakePatternToTimeline: () => { bakePatternToTimeline(); codeLog('ok', `// bakePatternToTimeline() ✓`); },
     log: (msg) => codeLog('info', `// ${msg}`),
   };
 }
