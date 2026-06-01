@@ -64,8 +64,10 @@ document.addEventListener('keydown', e => {
     // loaded clip. Auto-repeats while held, so you can slide it into place.
     case '[':
     case ']': {
+      if (e.repeat) break; // ignore OS key-repeat: one press = one nudge (no undo/emit flood)
       const step = (e.key === '[') ? -0.05 : 0.05;
-      const ch = (focusMode && focusMode !== 'all')
+      // target the focused channel only if IT holds a clip; otherwise the first pad that does
+      const ch = (focusMode && focusMode !== 'all' && channelSource[focusMode] && channelSource[focusMode].isClip)
         ? focusMode
         : TRACKS.find(t => channelSource[t] && channelSource[t].isClip);
       if (ch && typeof nudgeClip === 'function') nudgeClip(ch, step);

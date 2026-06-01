@@ -407,7 +407,7 @@ function classifyCommand(cmd) {
   // Unloading a loaded loop/sample → functional (removeStem lives there). Matches
   // a remove/unload verb paired with a stem or channel word: "remove the synth",
   // "take off the bass", "unload the drums". ("clear" already routes functional.)
-  if (/\b(remove|unload|delete|get\s+rid\s+of|take\s+off|drop)\b.*\b(everything|all|synths?|keys?|melody|lead|instrumental|drums?|bass|vocals?|voice|acapella|loops?|stems?|samples?|full|whole|kick|snare|hi[-\s]?hats?|hats?|clap)\b/.test(lower))
+  if (/\b(remove|unload|delete|get\s+rid\s+of|take\s+off|drop)\b.*\b(everything|all|synths?|keys?|melody|lead|instrumental|drums?|bass|vocals?|voice|acapella|loops?|stems?|samples?|full\s+song|whole\s+song|whole\s+thing|full\s+mix|whole\s+mix|kick|snare|hi[-\s]?hats?|hats?|clap)\b/.test(lower))
     return "functional";
 
   // "make it (more like) an 808" / "make the kick bassy" → functional (make808
