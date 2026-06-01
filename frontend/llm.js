@@ -407,7 +407,7 @@ function classifyCommand(cmd) {
   // Unloading a loaded loop/sample → functional (removeStem lives there). Matches
   // a remove/unload verb paired with a stem or channel word: "remove the synth",
   // "take off the bass", "unload the drums". ("clear" already routes functional.)
-  if (/\b(remove|unload|delete|get\s+rid\s+of|take\s+off|drop)\b.*\b(everything|all|synths?|keys?|melody|lead|instrumental|drums?|bass|vocals?|voice|acapella|loops?|stems?|samples?|kick|snare|hi[-\s]?hats?|hats?|clap)\b/.test(lower))
+  if (/\b(remove|unload|delete|get\s+rid\s+of|take\s+off|drop)\b.*\b(everything|all|synths?|keys?|melody|lead|instrumental|drums?|bass|vocals?|voice|acapella|loops?|stems?|samples?|full|whole|kick|snare|hi[-\s]?hats?|hats?|clap)\b/.test(lower))
     return "functional";
 
   // "make it (more like) an 808" / "make the kick bassy" → functional (make808
@@ -571,13 +571,14 @@ function librarySection() {
 
 SONG LIBRARY â€” compose from real songs:
   useDrumsFrom(songId)               // load a song's full drum loop onto the kit; press play to hear it
-  loadSongStem(songId, stem, channel)// load ONE stem as a synced LOOP onto a pad (like useDrumsFrom, for non-drum parts). stem: 'other'(=synth/keys/melody/lead) | 'bass' | 'vocals' | 'drums'. channel is OPTIONAL - omit it and a free non-kick pad is auto-picked so the layer sits on top of the drums.
+  loadSongStem(songId, stem, channel)// load ONE stem as a synced LOOP onto a pad (like useDrumsFrom, for non-drum parts). stem: 'other'(=synth/keys/melody/lead) | 'bass' | 'vocals' | 'drums' | 'full'(=the whole mixed song, all components together). channel is OPTIONAL - omit it and a free non-kick pad is auto-picked so the layer sits on top of the drums.
   //   "use the synth/melody from <song>" -> loadSongStem('<id>', 'other')   (synth lives in the 'other' stem)
+  //   "play the full song from <song>" / "use the whole <song>" -> loadSongStem('<id>', 'full')
   //   "add the bass from <song>"         -> loadSongStem('<id>', 'bass')
   //   Only layer parts from DIFFERENT songs when they share a BPM (no time-stretch); each song's bpm is listed below.
   matchTempo()                       // set BPM to the most-recently-referenced song's tempo
   setPitchShift(channel, semitones)  // pitch a loaded clip by N semitones, RELATIVE to current (varispeed)
-  removeStem(target)                 // UNLOAD a loaded song loop/sample from its pad (inverse of useDrumsFrom/loadSongStem). NOT for turning off effects. target = a stem ('drums'/'synth'/'bass'/'vocals'), a channel ('kick'/'snare'/'hihat'/'clap'), or 'all'.
+  removeStem(target)                 // UNLOAD a loaded song loop/sample from its pad (inverse of useDrumsFrom/loadSongStem). NOT for turning off effects. target = a stem ('drums'/'synth'/'bass'/'vocals'/'full'), a channel ('kick'/'snare'/'hihat'/'clap'), or 'all'.
   //   "remove the synth" / "take off the synth" -> removeStem('synth')
   //   "remove the drums"                         -> removeStem('drums')
   //   "remove everything" / "clear all the loops"-> removeStem('all')

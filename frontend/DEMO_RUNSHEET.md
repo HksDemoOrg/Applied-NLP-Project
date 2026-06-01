@@ -140,41 +140,44 @@
 
 # PART C — compose from real songs  `[GEMINI — pace ~15s apart]` ⚠ centerpiece
 
+**Order:** Good Morning (full) → its drums → They Don't Care About Us vocal → Sunshine of Your Love.
+
 **Reset first:** press **Space** to stop → click **⏹** to clear the Part B beat + FX. *(⏹ does NOT unload stems; if you already ran Part C in rehearsal, **refresh the page** first.)* Switch to **◉ Voice Log**. Consider **speaking** these (🎤 on → one command → 🎤 off; text box as fallback).
-- **SAY:** "Now the big one — I'll build a track out of real songs, by voice."
+- **SAY:** "Now let me build a track out of real songs — just by talking to it."
 
-**Step 10 — drums**
-- **COMMAND (say/type):** `use the drums from good morning`
-- **EXPECT:** loads the *Good Morning* drum stem onto the **kick pad at 91 BPM**; Voice Log shows it resolved the song name and loaded the stem.
+**Step 10 — the recognition: Good Morning, the whole song**
+- **COMMAND (say/type):** `play the full song from good morning`
+- **EXPECT:** loads the full *Good Morning* mix (the iconic intro) onto a pad as a looping clip.
+- **PRESS:** ▶ → the song plays; the room recognizes it. *(⚠ NEW — verify the loop sounds clean.)*
+- **FREE alt (rehearsal):** `loadSongStem('good_morning','full')` in the editor.
+- **SAY:** "You probably know this one." *(let it loop a few seconds)*
+
+**Step 11 — strip it to just the drums**  *(wait ~15s)*
+- **COMMAND:** `remove the full song`  *(then)*  `use the drums from good morning`
+- **EXPECT:** the full mix unloads; the bare **Good Morning drum loop** (91 BPM) comes up on the kick pad.
 - **PRESS:** ▶.
-- **EXPECT:** drum loop plays.
-- **SAY:** "I'll pull the drums from Kanye's Good Morning — it finds the song and loads the drum stem, beat-matched."
+- **FREE alt:** `removeStem('full')` then `useDrumsFrom('good_morning')`.
+- **SAY:** "Now let me strip it to just the drums — and build something new on top."
 
-**Step 11 — synth**  *(wait ~15s)*
-- **COMMAND:** `use the synth from good morning`
-- **EXPECT:** synth stem drops onto a **free pad**, looping in sync with the drums.
-- **SAY:** "Now the synth from the same song — it grabs a free pad and locks it in time with the drums."
+**Step 12 — a different song's vocal on top**  *(wait ~15s)*
+- **COMMAND:** `use the vocals from they don't care about us`
+- **EXPECT:** the Michael Jackson *"They Don't Care About Us"* chant drops onto a free pad, **locked at 91** over the Good Morning drums (tempo-matched; drums are keyless so no clash). *(⚠ NEW — verify it locks; nudge with ◀/▶ if the downbeat's off.)*
+- **FREE alt:** `loadSongStem('they_dont_care_about_us','vocals')`.
+- **SAY:** "A Michael Jackson vocal — over a Kanye beat. Two different songs, locked together by voice."
 
-**Step 12 — bass (optional)**  *(wait ~15s)*
-- **COMMAND:** `add the bass from good morning`
-- **EXPECT:** bass on another pad; drums + synth + bass play together.
-- **SAY:** "And the bass — drums, synth, and bass, all composed from one track by voice."
+**Step 13 — the closer: Sunshine of Your Love**  *(wait ~15s)*
+- ⚠ **This is a tempo SWITCH, not a layer.** Sunshine is at **117**, the groove above is **91** — they will *not* lock. **Clear the groove first**, then bring the riff in on its own.
+- **COMMAND:** `remove everything`  *(then)*  `use the instrumental from sunshine of your love`
+- **EXPECT:** the Good Morning drums + MJ vocal unload; the iconic **Cream riff** comes in (at 117) as its own moment.
+- **FREE alt:** `removeStem('all')` then `loadSongStem('sunshine_of_your_love','other')`.
+- **SAY:** "And to close — a riff you definitely know."
 
-**Step 13 — remove a layer**  *(wait ~15s)*
-- **COMMAND:** `remove the synth`
-- **EXPECT:** synth stem unloads, that pad goes quiet; drums (+ bass) keep playing.
-- **FREE alt:** `removeStem('synth')` / `removeStem('all')` in the editor.
-- **SAY:** "And I can pull a layer back out just as easily — the inverse of adding it."
+**Step 14 — close**
+- **SAY:** "So: it classifies what I say, reasons over vague musical language with local rules, teaches itself the plugins, tracks what 'it' refers to, and builds a track from real songs — recognizing, stripping, layering, and switching, just by talking to it."
 
-**Step 14 — pitch flourish**  *(wait ~15s)*
-- **COMMAND:** `pitch the kick up`
-- **EXPECT:** the drum loop varispeeds **up** (higher + faster together).
-- **SAY:** "And one flourish — pitch the loop up, by voice."
+> **Alternative centerpiece (the tight mashup) — built & ready:** the **C# minor triple-lock** is the strongest *musical* moment if you want it: *The Less I Know The Better* groove → `use the instrumental from love lockdown` (808) → `use the acapella from creepin` — all verified same key (C# minor), all tempo-matched to 117, so they lock like an official remix. Use the **Align Clips ◀/▶** to line up downbeats. (Creepin got a +19% stretch — ear-check it.)
 
-⚠ **Only layer stems of the SAME song** (all 91 BPM → guaranteed in sync). A different song is safe only if it's the same BPM **and** you rehearsed it.
-
-**Step 15 — close**
-- **SAY:** "So: it classifies what I say, reasons over vague musical language with local rules, teaches itself the plugins, tracks what 'it' refers to, and builds a track from real songs — adding, reshaping, and removing parts, just by talking to it."
+> **Tempo map (so nothing drifts):** Good Morning + TDCAU = **91** (lock). Sunshine = **117** (switch). The C#m mashup cluster (Less I Know / Love Lockdown / Creepin / Thriller) = **117**. Don't mix a 91 clip with a 117 clip — the last one loaded sets the tempo and the other will drift/cut.
 
 ---
 

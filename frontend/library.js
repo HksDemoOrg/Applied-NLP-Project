@@ -156,6 +156,7 @@ const STEM_ALIASES = {
   melody: 'other', lead: 'other', instrumental: 'other', instrument: 'other',
   other: 'other', bass: 'bass', drum: 'drums', drums: 'drums',
   vocal: 'vocals', vocals: 'vocals', voice: 'vocals', acapella: 'vocals',
+  full: 'full', whole: 'full', song: 'full', fullsong: 'full',
 };
 
 // Pick a pad for a stem loop that won't stomp an already-loaded clip, and
@@ -180,7 +181,7 @@ async function loadSongStem(songId, stemType, channel) {
   if (!song) { addLog('JARVIS', `No song in library: "${songId}"`, null); return false; }
 
   const stem = STEM_ALIASES[String(stemType || '').toLowerCase().trim()] || stemType;
-  const VALID_STEMS = ['drums', 'bass', 'other', 'vocals'];
+  const VALID_STEMS = ['drums', 'bass', 'other', 'vocals', 'full'];
   if (!VALID_STEMS.includes(stem)) {
     addLog('JARVIS', `Unknown stem: ${stemType}. Try: synth, bass, vocals, drums.`, null);
     return false;
@@ -336,7 +337,7 @@ function removeStem(target) {
 
   // Stem type / alias → canonical stem → find the pad whose clip is that stem.
   const canonical = STEM_ALIASES[t] || t; // synth→other, drum→drums, etc.
-  if (['drums', 'bass', 'other', 'vocals'].includes(canonical)) {
+  if (['drums', 'bass', 'other', 'vocals', 'full'].includes(canonical)) {
     const suffix = `— ${canonical}`;
     for (const c of TRACKS) {
       const src = channelSource[c];

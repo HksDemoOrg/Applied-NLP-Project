@@ -35,7 +35,7 @@
         "the weekend",
         "creepin acapella"
       ],
-      "bpm": 64.0,
+      "bpm": 117.0,
       "path": "songs/creepin/"
     },
     {
@@ -47,8 +47,58 @@
         "michael jackson",
         "mj"
       ],
-      "bpm": 64.0,
+      "bpm": 117.0,
       "path": "songs/thriller/"
+    },
+    {
+      "id": "the_less_i_know_the_better",
+      "title": "The Less I Know The Better",
+      "artist": "Tame Impala",
+      "aliases": [
+        "the less i know the better",
+        "less i know the better",
+        "less i know",
+        "tame impala"
+      ],
+      "bpm": 117.0,
+      "path": "songs/the_less_i_know_the_better/"
+    },
+    {
+      "id": "love_lockdown",
+      "title": "Love Lockdown",
+      "artist": "Kanye West",
+      "aliases": [
+        "love lockdown",
+        "lockdown",
+        "love lock down"
+      ],
+      "bpm": 117.0,
+      "path": "songs/love_lockdown/"
+    },
+    {
+      "id": "sunshine_of_your_love",
+      "title": "Sunshine of Your Love",
+      "artist": "Cream",
+      "aliases": [
+        "sunshine of your love",
+        "sunshine",
+        "cream"
+      ],
+      "bpm": 117.0,
+      "path": "songs/sunshine_of_your_love/"
+    },
+    {
+      "id": "they_dont_care_about_us",
+      "title": "They Don't Care About Us",
+      "artist": "Michael Jackson",
+      "aliases": [
+        "they dont care about us",
+        "they don't care about us",
+        "they dont care",
+        "dont care about us"
+      ],
+      "bpm": 91.0,
+      "path": "songs/they_dont_care_about_us/"
     }
   ]
 }

@@ -101,3 +101,19 @@
 ## Infra / housekeeping this session
 - Backend (`127.0.0.1:5000`, tier2) + static server (`:8000`) restarted and left running.
 - Scratch utils (untracked by `_`-prefix convention): `frontend/scripts/_md_to_html.py` (md→PDF via headless Edge), `_trim_loop.py` (ffmpeg 8-bar loop trimmer).
+
+## 15. ✅ Wow mashup build — key/BPM-verified, tempo-locked (all `atempo`, NO pitch-shift)
+- **Research (workflows):** verified key+BPM for all songs. **Discovery:** *The Less I Know The Better*, *Love Lockdown*, and *Creepin'* are ALL **C# minor (Camelot 12A)** — so they lock with zero pitch-shift. Tempo-matched the cluster to **117 BPM** via `atempo` (pitch-preserving): Love Lockdown 120→117 (0.975), Creepin 98→117 (1.1939, +19% — **ear-check**), Thriller 118→117 (0.9915, key 1A wheel-adjacent); *Less I Know* kept pristine at native 117. This is the **C# minor triple-lock** centerpiece (a real in-key mashup, not the old loose collage).
+- **Loop mechanics confirmed (workflow):** cycle = **1920/BPM s**, `Tone.Player` loop=false (trailing silence), clip longer than cycle is hard-choked, `setBpm` only changes the retrigger interval (native-rate playback).
+
+## 16. ✅ 4 more songs added (Sunshine, TDCAU, + the 12A cluster files)
+- **Sunshine of Your Love** (Cream) — D major/10B, instrumental → `other.mp3`, atempo'd to 117. **TDCAU** (MJ, *They Don't Care About Us*) — D minor/7A, vocal → `vocals.mp3`, atempo'd to **91** to lock with Good Morning drums. **Per user: NO pitch-shift** → neither key-locks with the C#m cluster (Sunshine 2 steps off; TDCAU a semitone off) — used as **solo/transition** moments, not stacked on the bed.
+- Folder `they_don't_care_about_us` renamed → `they_dont_care_about_us` (apostrophe-free). All 8 songs validated in `index.json`.
+
+## 17. ✅ NEW `full` stem — "play the whole song" + Good Morning recognition open
+- Wired a **`full`** stem: `library.js` (STEM_ALIASES `full`/`whole`/`song`, VALID_STEMS, removeStem) + `llm.js` (remove-regex `full|whole`, librarySection doc). Now **"play the full song from `<song>`"** → `loadSongStem(id,'full')` loads `<id>/full.mp3`; **"remove the full song"** unloads it. Routing verified (no false positives); all **9 suites pass**, `node --check` clean.
+- `good_morning/full.mp3` = first **21.099s** (8 bars @91, trimmed from 0:00) of the master, for the "you know this song" open. Source master backed up in `_work/wow_orig/`.
+
+## 18. 📝 DEMO_RUNSHEET Part C rewritten — the new arc
+- **Order:** Good Morning (full) → its drums → *They Don't Care About Us* vocal (locks at 91) → *Sunshine of Your Love* (117, a tempo SWITCH not a layer). C#m triple-lock documented as the alternative tight-mashup centerpiece. Tempo map added (91 group vs 117 group — never mix).
+- **Originals backed up:** `frontend/library/_work/wow_orig/` (untracked). Every processing step is `atempo` (tempo only) — zero pitch-shift, per user constraint.
