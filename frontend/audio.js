@@ -47,6 +47,14 @@ async function initSynths() {
     // created while the context is suspended; it unlocks on the first
     // user interaction via the explicit Tone.start() calls in
     // toggleRecord / togglePlay / manualHit (transport.js v0.8.2).
+    // v0.8.18 GLITCH FIX: widen the scheduler lookahead (default 0.1s) before
+    // the graph is built. With 3 stem loops live, all three FX chains plus the
+    // synchronized t=0 loop-boundary retriggers were overrunning the default
+    // render deadline → crackle/dropouts. More lookahead = more scheduling
+    // headroom for those retriggers, with no change to any audio value/routing.
+    // (lookAhead is mutable on the live context; latencyHint is NOT — it's only
+    // read at context creation, so escalate to a new Tone.Context if needed.)
+    Tone.context.lookAhead = 0.2;
     Tone.start().catch(() => {});
 
     // v0.8.15: master bus — glue compressor + brickwall limiter between
@@ -330,13 +338,21 @@ function startWaveform() {
   const canvas = document.getElementById('waveCanvas');
   const ctx = canvas.getContext('2d');
 
+  // v0.8.18 GLITCH FIX: size the canvas ONCE and reuse one read buffer, instead
+  // of reallocating the backing store + a fresh Uint8Array EVERY animation frame
+  // (~60/s). The per-frame realloc was a main-thread/GC drain that starved the
+  // audio render thread whenever the mic ran during stem playback. Behaviour is
+  // visually identical (resize during a session is not handled, which is fine).
+  canvas.width  = canvas.offsetWidth;
+  canvas.height = canvas.offsetHeight;
+  let buf = null;
+
   function draw() {
     animFrameId = requestAnimationFrame(draw);
-    canvas.width  = canvas.offsetWidth;
-    canvas.height = canvas.offsetHeight;
     if (!analyser) return;
-
-    const buf = new Uint8Array(analyser.frequencyBinCount);
+    if (!buf || buf.length !== analyser.frequencyBinCount) {
+      buf = new Uint8Array(analyser.frequencyBinCount);
+    }
     analyser.getByteTimeDomainData(buf);
 
     ctx.clearRect(0, 0, canvas.width, canvas.height);
