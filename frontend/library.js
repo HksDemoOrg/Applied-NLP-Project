@@ -55,18 +55,74 @@ function libraryCatalog() {
   }));
 }
 
-// Local lookup. The LLM does the heavy fuzzy-matching ("aint no love" →
-// canonical id) and passes us the resolved id. We tolerate id/title/alias
-// here as a safety net for code-path calls.
+// Local lookup with three-tier fuzzy fallback so a speech-recognition mishearing
+// or a slight phrasing variant ("good morning" vs "good_morning", "the less I
+// know" vs "less_i_know_the_better") doesn't dead-end the voice flow.
+//
+// Tier 1 — exact match on id / title / alias (unchanged, fast path).
+// Tier 2 — token overlap: split q into words, score each song by how many of
+//   the query's tokens appear in the song's searchable strings. A score ≥0.5
+//   (≥ half the query tokens matched) wins. Handles "less I know the better"
+//   matching "The Less I Know The Better" even when the article is dropped.
+// Tier 3 — Levenshtein: on the id and each alias directly (not split), for
+//   short queries where a single transposition or deletion is the mismatch.
+//   Only fires when q.length ≤ 30 to avoid false positives on long phrases.
+function _levenshtein(a, b) {
+  const m = a.length, n = b.length;
+  if (m === 0) return n; if (n === 0) return m;
+  const dp = Array.from({ length: m + 1 }, (_, i) => [i]);
+  for (let j = 1; j <= n; j++) dp[0][j] = j;
+  for (let i = 1; i <= m; i++)
+    for (let j = 1; j <= n; j++)
+      dp[i][j] = a[i-1] === b[j-1] ? dp[i-1][j-1]
+        : 1 + Math.min(dp[i-1][j], dp[i][j-1], dp[i-1][j-1]);
+  return dp[m][n];
+}
+
 function libraryFindSong(idOrAlias) {
   if (!libraryIndex || !libraryIndex.songs) return null;
-  const q = String(idOrAlias || '').toLowerCase().trim();
+  const q = String(idOrAlias || '').toLowerCase().trim().replace(/_/g, ' ');
   if (!q) return null;
-  return libraryIndex.songs.find(s =>
-    s.id === q ||
-    (s.title || '').toLowerCase() === q ||
-    (s.aliases || []).some(a => String(a).toLowerCase() === q)
-  ) || null;
+  const songs = libraryIndex.songs;
+
+  // Tier 1 — exact (normalise underscores → spaces for both sides)
+  const exact = songs.find(s => {
+    const norm = v => String(v || '').toLowerCase().trim().replace(/_/g, ' ');
+    return norm(s.id) === q || norm(s.title) === q ||
+      (s.aliases || []).some(a => norm(a) === q);
+  });
+  if (exact) return exact;
+
+  // Tier 2 — token overlap (≥ 50% of query tokens found in any name string)
+  const qTokens = q.split(/\s+/).filter(t => t.length > 1);
+  if (qTokens.length >= 2) {
+    let best = null, bestScore = 0;
+    songs.forEach(s => {
+      const haystack = [s.id, s.title, ...(s.aliases || [])]
+        .map(v => String(v || '').toLowerCase().replace(/_/g, ' ')).join(' ');
+      const matched = qTokens.filter(t => haystack.includes(t)).length;
+      const score = matched / qTokens.length;
+      if (score > bestScore) { bestScore = score; best = s; }
+    });
+    if (bestScore >= 0.5) return best;
+  }
+
+  // Tier 3 — Levenshtein on id / aliases for short queries
+  if (q.length <= 30) {
+    let best = null, bestDist = Infinity;
+    const maxDist = Math.max(1, Math.floor(q.length / 5)); // ~1 error per 5 chars
+    songs.forEach(s => {
+      const candidates = [s.id, s.title, ...(s.aliases || [])]
+        .map(v => String(v || '').toLowerCase().replace(/_/g, ' '));
+      candidates.forEach(c => {
+        const d = _levenshtein(q, c);
+        if (d < bestDist) { bestDist = d; best = s; }
+      });
+    });
+    if (bestDist <= maxDist) return best;
+  }
+
+  return null;
 }
 
 async function _fetchAudioBuffer(url) {

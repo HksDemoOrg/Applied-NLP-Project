@@ -91,6 +91,16 @@ function _applyMasterFx(m) {
   }
 }
 
+function _capturePitchRates() {
+  const rates = {};
+  if (typeof channelSource === 'undefined') return rates;
+  TRACKS.forEach(ch => {
+    const p = channelSource[ch] && channelSource[ch].player;
+    if (p && typeof p.playbackRate === 'number') rates[ch] = p.playbackRate;
+  });
+  return rates;
+}
+
 function _captureState() {
   // Deep clone via JSON. Everything in scope here is plain data — no
   // circular refs, no DOM, no Tone instances.
@@ -100,6 +110,7 @@ function _captureState() {
     channels: projectState.channels,
     plugins: projectState.plugins || null,
     master: _captureMasterFx(), // v0.8.17
+    pitchRates: _capturePitchRates(), // v0.9: playbackRate per loaded channel
   }));
 }
 
@@ -193,6 +204,17 @@ function _applyState(snap) {
   // Tolerates older snapshots that didn't include a `master` field — they
   // arrive as `master: undefined` and _applyMasterFx is a no-op.
   if (snap.master) _applyMasterFx(snap.master);
+
+  // v0.9: restore per-channel playbackRate (varispeed pitch). Only applies when
+  // a Tone.Player is already loaded on the channel — null-tolerant so undoing a
+  // pitch change on an unloaded channel (or loading an older project file) is a
+  // clean no-op rather than an error.
+  if (snap.pitchRates && typeof channelSource !== 'undefined') {
+    Object.entries(snap.pitchRates).forEach(([ch, rate]) => {
+      const p = channelSource[ch] && channelSource[ch].player;
+      if (p && typeof rate === 'number') p.playbackRate = rate;
+    });
+  }
 
   // If we're playing, push the new hitLog into the schedule so the change
   // is audible on the current loop iteration (same logic as addHit).
