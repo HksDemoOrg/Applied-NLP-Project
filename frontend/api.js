@@ -283,6 +283,14 @@ function buildApi() {
     removeStem:    (t)       => { removeStem(t);           codeLog('ok', `// removeStem('${t}') ✓`); },
     make808:       (on)      => { make808(on);             codeLog('ok', `// make808(${on === false ? 'false' : 'true'}) ✓`); },
     bakePatternToTimeline: () => { bakePatternToTimeline(); codeLog('ok', `// bakePatternToTimeline() ✓`); },
+    // v0.9: live "wow" FX — automate existing filter/gain nodes (zero added CPU).
+    filterSweep: (ch, hz, dur) => { filterSweep(ch, hz, dur); emitCode(`filterSweep(${ch ? `'${ch}'` : `'all'`}, ${hz || 20000}, ${dur || 2})`); codeLog('ok', `// filterSweep ✓`); },
+    drop: (ch) => { drop(ch); emitCode(`drop(${ch ? `'${ch}'` : ''})`); codeLog('ok', `// drop(${ch ? `'${ch}'` : ''}) ✓`); },
+    // v0.9: Stage-2 FX — lazily created on enable, disposed on disable (CPU-safe).
+    setEcho: (ch, on)   => { setEcho(ch, on);  emitCode(`setEcho('${ch}', ${on === false ? 'false' : 'true'})`); codeLog('ok', `// setEcho('${ch}', ${on === false ? 'false' : 'true'}) ✓`); },
+    setLoFi: (ch, bits) => { setLoFi(ch, bits); emitCode(`setLoFi('${ch}', ${bits === false ? 'false' : (bits || 4)})`); codeLog('ok', `// setLoFi('${ch}', ${bits === false ? 'false' : (bits || 4)}) ✓`); },
+    tapeStop: (dur)     => { tapeStop(dur);     emitCode(`tapeStop(${dur || 0.8})`); codeLog('ok', `// tapeStop(${dur || 0.8}) ✓`); },
+    setPump: (on, dep)  => { setPump(on, dep);  emitCode(`setPump(${on === false ? 'false' : 'true'}${dep != null ? `, ${dep}` : ''})`); codeLog('ok', `// setPump(${on === false ? 'false' : 'true'}) ✓`); },
     log: (msg) => codeLog('info', `// ${msg}`),
   };
 }
@@ -294,6 +302,7 @@ function buildApi() {
 function setPitchShift(channel, deltaSemitones) {
   const p = channelSource[channel] && channelSource[channel].player;
   if (!p) { addLog('JARVIS', `Nothing loaded on ${channel} to pitch.`, null); return false; }
+  if (typeof pushUndo === 'function') pushUndo(); // snapshot before mutation so Ctrl+Z works
   const curSemis = 12 * Math.log2(p.playbackRate || 1);
   p.playbackRate = Math.pow(2, (curSemis + deltaSemitones) / 12);
   addLog('JARVIS', `Pitched ${channel} ${deltaSemitones >= 0 ? '+' : ''}${deltaSemitones} st (now ${Math.round(curSemis + deltaSemitones)} st).`, null);
@@ -317,6 +326,231 @@ function nudgeClip(channel, deltaSec) {
   const toT = clamp(fromT + (Number(deltaSec) || 0), 0, TIMELINE_S);
   if (toT === fromT) return false; // already pinned at the lane edge
   moveHit(channel, fromT, toT); // re-renders + reschedules + emitCode + undo
+  return true;
+}
+
+// ─────────────────────────────────────────────
+// LIVE "WOW" FX — filter sweep + build-and-drop
+// These AUTOMATE EXISTING nodes (the per-channel lowpass `filter` and output
+// `gain`) instead of adding always-on processors, so they cost ZERO steady-state
+// CPU — deliberate, given the multi-stem render-thread starvation we fought.
+// Both schedule against the transport loop so the payoff lands on the downbeat.
+// ─────────────────────────────────────────────
+
+// Seconds from now until the next loop "downbeat" (loop boundary). The transport
+// loops every TIMELINE_S*120/bpm seconds (the 1920/bpm cycle); Tone.Transport
+// .progress is the 0..1 fraction through the current loop. Returns 0 when the
+// transport is stopped (there is no downbeat to sync to).
+function _secondsToNextDownbeat() {
+  if (typeof Tone === 'undefined' || Tone.Transport.state !== 'started') return 0;
+  const loopSec = TIMELINE_S * 120 / bpm;
+  const prog = Tone.Transport.progress; // 0..1 through the current 8-bar loop
+  return Math.max(0, (1 - prog) * loopSec);
+}
+
+// Sweep a channel's (or all channels') lowpass filter to targetHz over
+// durationSec — a riser/build ("open it up") or a close ("filter it down").
+// Automates the existing `filter` node; no new nodes, no added CPU.
+function filterSweep(channel, targetHz, durationSec) {
+  const chans = TRACKS.includes(channel) ? [channel] : TRACKS;
+  const dur = Number(durationSec) > 0 ? Number(durationSec) : 2;
+  const target = clamp(Number(targetHz) || 20000, 60, 20000);
+  const now = (typeof Tone !== 'undefined') ? Tone.now() : 0;
+  let touched = 0;
+  chans.forEach(ch => {
+    const f = toneNodes[ch] && toneNodes[ch].filter && toneNodes[ch].filter.frequency;
+    if (!f) return;
+    const cur = clamp(f.value || 20000, 60, 20000);
+    f.cancelScheduledValues(now);
+    f.setValueAtTime(cur, now);
+    f.exponentialRampToValueAtTime(target, now + dur);
+    touched++;
+  });
+  if (touched) addLog('JARVIS', `Filter sweep ${TRACKS.includes(channel) ? channel : 'all'} → ${Math.round(target)} Hz over ${dur}s`, null);
+  return touched > 0;
+}
+
+// Build-and-drop: strip the mix to one anchor lane (default kick) NOW, run a
+// filter riser on it, then slam every lane back in on the next downbeat — the
+// automated version of the manual "mute everything, then unmute on the 1" move.
+// Snapshots each channel's CURRENT gain and restores exactly that, so a lane the
+// user already muted stays muted through the drop. Fire it during playback so it
+// locks to the downbeat (falls back to a 1-bar build if stopped).
+let _dropActiveUntil = 0;
+function drop(keepChannel) {
+  const keep = TRACKS.includes(keepChannel) ? keepChannel : 'kick';
+  const now = (typeof Tone !== 'undefined') ? Tone.now() : 0;
+  // Ignore a second drop fired mid-build: re-reading gains while they're stripped
+  // would snapshot 0 and "restore" to silence. One drop per build window.
+  if (now > 0 && now < _dropActiveUntil) { addLog('JARVIS', 'Drop already building…', null); return false; }
+  const sync = _secondsToNextDownbeat();
+  const buildSec = sync > 0.2 ? sync : (TIMELINE_S * 120 / bpm) / 8;
+  const dropAt = now + buildSec;
+  _dropActiveUntil = dropAt;
+
+  TRACKS.forEach(ch => {
+    const g = toneNodes[ch] && toneNodes[ch].gain && toneNodes[ch].gain.gain;
+    if (!g) return;
+    const snap = g.value;
+    g.cancelScheduledValues(now);
+    if (ch === keep) {
+      g.setValueAtTime(snap, now);          // anchor keeps playing
+    } else {
+      g.setValueAtTime(0, now);             // strip it for the build
+      g.setValueAtTime(snap, dropAt);       // ...slam back in on the downbeat
+    }
+  });
+
+  // Filter riser on the anchor lane: muffled → back to its own setting at the drop.
+  const f = toneNodes[keep] && toneNodes[keep].filter && toneNodes[keep].filter.frequency;
+  if (f) {
+    const curF = clamp(f.value || 20000, 60, 20000);
+    f.cancelScheduledValues(now);
+    f.setValueAtTime(Math.min(600, curF), now);
+    f.exponentialRampToValueAtTime(curF, dropAt);
+  }
+
+  addLog('JARVIS', `Build → DROP on the next downbeat (anchor: ${keep}, in ${buildSec.toFixed(2)}s)`, null);
+  return true;
+}
+
+// ─────────────────────────────────────────────
+// LIVE "WOW" FX — Stage 2: echo · lo-fi · tape-stop · sidechain pump
+// These need NEW nodes, so each is LAZILY CREATED on enable and DISCONNECTED +
+// DISPOSED on disable — out of the render path = zero CPU when off (the rule
+// that keeps us clear of the multi-stem render-thread starvation). All default
+// off. Disposal restores the original graph wiring so a toggle can never strand
+// the signal path.
+// ─────────────────────────────────────────────
+
+// Per-channel echo SEND: tap the channel's gain into a FeedbackDelay that mixes
+// back at the master bus (the dry path is untouched). wet=1 because the send
+// carries only the repeats. Tempo-synced ('8n').
+function setEcho(channel, on) {
+  if (!TRACKS.includes(channel)) { addLog('JARVIS', `Echo: unknown channel "${channel}"`, null); return false; }
+  const node = toneNodes[channel];
+  if (!node || !node.gain || typeof Tone === 'undefined') return false;
+  if (on === false) {
+    if (node.echo) {
+      const dead = node.echo; node.echo = null;
+      try { dead.feedback.rampTo(0, 0.2); } catch (e) {}
+      // let the tail drain, then tear it out of the graph
+      setTimeout(() => {
+        try { node.gain.disconnect(dead); } catch (e) {}
+        try { dead.disconnect(); dead.dispose(); } catch (e) {}
+      }, 600);
+    }
+    addLog('JARVIS', `Echo off (${channel})`, null);
+    return true;
+  }
+  if (!node.echo) {
+    node.echo = new Tone.FeedbackDelay({ delayTime: '8n', feedback: 0.4, wet: 1 });
+    node.gain.connect(node.echo);
+    if (masterBusIn) node.echo.connect(masterBusIn);
+  }
+  addLog('JARVIS', `Echo on (${channel})`, null);
+  return true;
+}
+
+// Per-channel lo-fi: a BitCrusher INSERTED on the channel's dry output
+// (gain → crusher → master) instead of gain → master. bits 1..16 (lower =
+// grittier); 0/false removes it and restores the direct dry path.
+function setLoFi(channel, bits) {
+  if (!TRACKS.includes(channel)) { addLog('JARVIS', `Lo-fi: unknown channel "${channel}"`, null); return false; }
+  const node = toneNodes[channel];
+  if (!node || !node.gain || !masterBusIn || typeof Tone === 'undefined') return false;
+  const want = (bits === false || Number(bits) === 0) ? 0 : clamp(Math.round(Number(bits) || 4), 1, 16);
+  if (!want) {
+    if (node.crusher) {
+      try { node.gain.disconnect(node.crusher); } catch (e) {}
+      try { node.crusher.disconnect(); node.crusher.dispose(); } catch (e) {}
+      node.crusher = null;
+      try { node.gain.connect(masterBusIn); } catch (e) {} // restore the dry path
+    }
+    addLog('JARVIS', `Lo-fi off (${channel})`, null);
+    return true;
+  }
+  if (!node.crusher) {
+    node.crusher = new Tone.BitCrusher(want);
+    try { node.gain.disconnect(masterBusIn); } catch (e) {} // reroute dry through the crusher
+    node.gain.connect(node.crusher);
+    node.crusher.connect(masterBusIn);
+  } else {
+    try { node.crusher.bits.value = want; } catch (e) { try { node.crusher.bits = want; } catch (e2) {} }
+  }
+  addLog('JARVIS', `Lo-fi on (${channel}, ${want}-bit)`, null);
+  return true;
+}
+
+// Tape-stop: slow the whole groove to a near-halt and wind it back up. Ramps the
+// transport tempo (a Signal) and steps each loaded clip's playbackRate down then
+// restores it (Player.playbackRate isn't a Signal, so it's stepped). Needs
+// playback. Guarded against overlapping calls.
+let _tapeStopping = false;
+function tapeStop(durationSec) {
+  if (_tapeStopping) return false;
+  if (typeof Tone === 'undefined' || Tone.Transport.state !== 'started') {
+    addLog('JARVIS', 'Tape-stop: press ▶ first (needs playback).', null);
+    return false;
+  }
+  _tapeStopping = true;
+  const dur = Number(durationSec) > 0 ? Number(durationSec) : 0.8;
+  const baseBpm = bpm;
+  try {
+    Tone.Transport.bpm.cancelScheduledValues(Tone.now());
+    Tone.Transport.bpm.rampTo(Math.max(8, baseBpm * 0.12), dur);
+  } catch (e) {}
+  const players = TRACKS.map(ch => channelSource[ch] && channelSource[ch].player).filter(Boolean);
+  const baseRates = players.map(p => p.playbackRate || 1);
+  const steps = 12, stepMs = (dur * 1000) / steps;
+  let i = 0;
+  const iv = setInterval(() => {
+    i++;
+    const k = 1 - i / steps; // 1 → 0
+    players.forEach((p, idx) => { try { p.playbackRate = Math.max(0.06, baseRates[idx] * (0.06 + 0.94 * k)); } catch (e) {} });
+    if (i >= steps) {
+      clearInterval(iv);
+      try { Tone.Transport.bpm.rampTo(baseBpm, dur * 0.6); } catch (e) {}
+      players.forEach((p, idx) => { try { p.playbackRate = baseRates[idx]; } catch (e) {} });
+      setTimeout(() => { _tapeStopping = false; }, Math.round(dur * 600));
+    }
+  }, stepMs);
+  addLog('JARVIS', `Tape-stop (${dur}s)…`, null);
+  return true;
+}
+
+// Sidechain pump: duck the master output on each beat for that house "pump".
+// Inserts a gain node after the limiter (limiter → pumpGain → Destination) and
+// modulates it with a beat-synced LFO. Disable restores limiter → Destination.
+let _pumpGain = null, _pumpLfo = null;
+function setPump(on, depth) {
+  if (typeof Tone === 'undefined' || !masterLimiter) return false;
+  if (on === false) {
+    if (_pumpLfo) { try { _pumpLfo.stop(); _pumpLfo.disconnect(); _pumpLfo.dispose(); } catch (e) {} _pumpLfo = null; }
+    if (_pumpGain) {
+      try { masterLimiter.disconnect(); } catch (e) {}
+      try { _pumpGain.disconnect(); _pumpGain.dispose(); } catch (e) {}
+      _pumpGain = null;
+      try { masterLimiter.toDestination(); } catch (e) {} // restore the direct output
+    }
+    addLog('JARVIS', 'Sidechain pump off', null);
+    return true;
+  }
+  const d = clamp(Number(depth) || 0.6, 0.1, 0.95);
+  if (!_pumpGain) {
+    _pumpGain = new Tone.Gain(1);
+    try { masterLimiter.disconnect(); } catch (e) {}
+    masterLimiter.connect(_pumpGain);
+    _pumpGain.toDestination();
+  }
+  if (!_pumpLfo) {
+    _pumpLfo = new Tone.LFO({ frequency: Math.max(0.1, bpm / 60), min: 1 - d, max: 1, type: 'sawtooth' });
+    _pumpLfo.connect(_pumpGain.gain);
+    _pumpLfo.start();
+  } else {
+    try { _pumpLfo.frequency.value = Math.max(0.1, bpm / 60); _pumpLfo.min = 1 - d; _pumpLfo.max = 1; } catch (e) {}
+  }
+  addLog('JARVIS', `Sidechain pump on (depth ${d})`, null);
   return true;
 }
 

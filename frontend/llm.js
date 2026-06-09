@@ -399,15 +399,49 @@ function isSongReference(lower) {
   return false;
 }
 
+// Live performance FX gestures — the drop, filter sweep, echo/delay throw,
+// bitcrush, tape-stop, sidechain pump. These are direct functional API calls
+// (drop / filterSweep / setEcho / setLoFi / tapeStop / setPump) but match no
+// entry in FUNCTIONAL_KEYWORDS, so without this they'd fall through to the
+// subjective default and Gemini would never see them on the functional path.
+// Patterns are kept specific so ordinary commands ("drop a kick on beat 2",
+// "open the hi-hat") don't match.
+// Clip-nudge phrases: "nudge the synth later", "move the bass earlier". Maps to
+// nudgeClip(channel, deltaSec). Must route functional (nudgeClip lives there,
+// not in the Prolog cascade). Narrow patterns so "move the kick to beat 2"
+// (moveHit — already functional via hit-editing keywords) still routes correctly.
+function isNudgeGesture(lower) {
+  return /\b(nudge|shift|slide|push|pull)\s+(the\s+)?(\w+\s+){1,3}(earlier|later|forward|back(wards?)?|ahead)\b/.test(lower) ||
+    /\b(nudge|shift)\s+(it|the\s+clip|the\s+loop|the\s+stem)\b/.test(lower);
+}
+
+function isFxGesture(lower) {
+  if (/\bthe\s+drop\b|\bdo\s+a\s+drop\b|\bdrop\s+it\b|\bdrop\s+the\s+(beat|bass|track|mix)\b|\bbuild\s+(it\s+)?(up\s+)?(and|then|to\s+the|into\s+the)\s+drop\b/.test(lower)) return true;
+  if (/\bfilter\s*sweep\b|\bsweep\s+the\s+filter\b|\bopen\s+(it|them|the\s+\w+)\s+up\b|\bopen\s+up\b|\bfilter\s+(it\s+|them\s+)?(up|down)\b|\bclose\s+the\s+filter\b/.test(lower)) return true;
+  if (/\btape[\s-]?stop\b|\bstop\s+the\s+tape\b/.test(lower)) return true;
+  if (/\bside[\s-]?chain\b|\bpump\s+it\b/.test(lower)) return true;
+  if (/\b(add\s+(an?\s+)?)?echo\b|\bdelay\s+throw\b|\bthrow\s+(an?\s+)?(echo|delay)\b/.test(lower)) return true;
+  if (/\bbit[\s-]?crush\b|\bcrush\s+it\b|\bmake\s+it\s+(8|eight)[\s-]?bit\b/.test(lower)) return true;
+  return false;
+}
+
 function classifyCommand(cmd) {
   const lower = cmd.toLowerCase().trim();
 
   if (isSongReference(lower)) return "functional";
 
+  // Live performance FX gestures (the drop, filter sweep, echo, bitcrush,
+  // tape-stop, sidechain pump) are direct functional calls — route functional.
+  if (isFxGesture(lower)) return "functional";
+
+  // Clip-nudge gestures ("nudge the synth later") → functional.
+  if (isNudgeGesture(lower)) return "functional";
+
   // Unloading a loaded loop/sample → functional (removeStem lives there). Matches
   // a remove/unload verb paired with a stem or channel word: "remove the synth",
-  // "take off the bass", "unload the drums". ("clear" already routes functional.)
-  if (/\b(remove|unload|delete|get\s+rid\s+of|take\s+off|drop)\b.*\b(everything|all|synths?|keys?|melody|lead|instrumental|drums?|bass|vocals?|voice|acapella|loops?|stems?|samples?|full\s+song|whole\s+song|whole\s+thing|full\s+mix|whole\s+mix|kick|snare|hi[-\s]?hats?|hats?|clap)\b/.test(lower))
+  // "take off the bass", "unload the drums". ("clear" already routes functional;
+  // "drop" is NOT a remove verb here — it triggers the build-and-drop FX above.)
+  if (/\b(remove|unload|delete|get\s+rid\s+of|take\s+off)\b.*\b(everything|all|synths?|keys?|melody|lead|instrumental|drums?|bass|vocals?|voice|acapella|loops?|stems?|samples?|full\s+song|whole\s+song|whole\s+thing|full\s+mix|whole\s+mix|kick|snare|hi[-\s]?hats?|hats?|clap)\b/.test(lower))
     return "functional";
 
   // "make it (more like) an 808" / "make the kick bassy" → functional (make808
@@ -488,6 +522,15 @@ MASTER BUS (effects on the whole kit sum — no channel argument):
   setMasterCompressor({ threshold, ratio, attack, release, knee }) // glue/tighten the mix; threshold in dB (negative)
   setMasterLimiter({ threshold })                                  // brickwall ceiling to prevent clipping; threshold in dB
   // "compress the master" / "glue the mix" / "tighten it" => setMasterCompressor(...).  "add a limiter" => setMasterLimiter(...).
+
+LIVE PERFORMANCE FX (transient "wow" moves — call these DIRECTLY, do NOT use pluginSetParam):
+  nudgeClip(channel, deltaSec)    // shift a loaded clip's timing earlier (negative) or later (positive). deltaSec at ref-120: 0.5 = one beat, 0.125 = one 16th. "nudge the synth later" => nudgeClip('snare', 0.125).  "move the bass clip back a beat" => nudgeClip('kick', -0.5).
+  drop(anchorChannel?)            // build-and-drop: strip the mix to the anchor lane (default 'kick'), then slam every lane back in on the next downbeat. "do a drop" / "drop it" / "drop the beat" => drop().  "drop but keep the snare" => drop('snare').
+  filterSweep(channel?, targetHz, durationSec?) // sweep a channel's (or 'all') lowpass filter. "open it up" => filterSweep('all', 20000, 2).  "filter it down" / "close the filter" => filterSweep('all', 400, 2).
+  setEcho(channel, on)            // tempo-synced echo / delay throw on a channel. "add an echo on the snare" => setEcho('snare', true).  "kill the echo on the snare" => setEcho('snare', false).
+  setLoFi(channel, bits)          // bitcrush a channel (bits 1-16; lower = grittier; 0 = off). "bitcrush the clap" / "make the clap 8-bit" => setLoFi('clap', 6).  "take the lo-fi off the clap" => setLoFi('clap', 0).
+  tapeStop(durationSec?)          // tape-stop the whole groove, then recover. "tape stop" / "stop the tape" => tapeStop().
+  setPump(on, depth?)             // sidechain pump on the master bus (depth 0-1). "sidechain pump" / "pump it" => setPump(true, 0.6).  "stop the pump" => setPump(false).
 
 IMPORTANT: You do NOT know the exact parameter names for each plugin a priori.
 You must GUESS reasonable parameter names based on real-world knowledge of the named plugins
@@ -629,6 +672,12 @@ function classifyGeminiThrow(err) {
 // previously had none and would hang indefinitely on a stalled connection;
 // an AbortController turns that into a classifiable `timeout`.
 const GEMINI_FETCH_TIMEOUT = 30000;
+
+// Per-request timeout for the subjective backend fetch (ms). The Flask cascade
+// (Prolog Tier-1→2→3, with a possible Gemini Tier-3 call) can be slower than
+// direct Gemini, so it gets the same generous ceiling. Without this, a stalled
+// backend leaves the command hanging forever — there was no abort on this path.
+const BACKEND_FETCH_TIMEOUT = 30000;
 
 // Demo seam for the functional path â€” the in-browser analogue of server.py's
 // DEMO_ERROR_TRIGGERS. Each trigger injects a REALISTIC failure at the network
@@ -986,12 +1035,20 @@ async function processSubjectiveCmdBackend(cmd) {
         body.previous_calls = previousCalls;
       }
 
-      const resp = await fetch(LOGIC_LM_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      const data = await resp.json();
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), BACKEND_FETCH_TIMEOUT);
+      let data;
+      try {
+        const resp = await fetch(LOGIC_LM_URL, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+          signal: controller.signal,
+        });
+        data = await resp.json();
+      } finally {
+        clearTimeout(timer);
+      }
       document.getElementById("jarvis-thinking")?.remove();
 
       // Per-attempt tier cascade (Tier 1â†’2â†’3 decision tree) for the trace panel
@@ -1047,8 +1104,12 @@ async function processSubjectiveCmdBackend(cmd) {
       }
     } catch (err) {
       document.getElementById("jarvis-thinking")?.remove();
-      attemptRec.error = "Request: " + err.message;
-      addLog("JARVIS", `Backend request failed: ${err.message}`, null);
+      const msg =
+        err.name === "AbortError"
+          ? `backend timed out after ${BACKEND_FETCH_TIMEOUT / 1000}s`
+          : err.message;
+      attemptRec.error = "Request: " + msg;
+      addLog("JARVIS", `Backend request failed: ${msg}`, null);
       renderSteTrace();
       return;
     }

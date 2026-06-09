@@ -59,6 +59,10 @@ document.addEventListener('keydown', e => {
     case '3': setFocus('hihat');  break;
     case '4': setFocus('clap');   break;
     case '0': setFocus('all');    break;
+    case 'd': // v0.9: build-and-drop on the next downbeat (one-key live "drop")
+      if (e.repeat) break; // hold = one drop, not a flood
+      if (typeof drop === 'function') drop();
+      break;
     // v0.8.18: nudge a loaded clip earlier '[' / later ']' to align it by ear.
     // Targets the focused channel; if none is focused, the first pad holding a
     // loaded clip. Auto-repeats while held, so you can slide it into place.
