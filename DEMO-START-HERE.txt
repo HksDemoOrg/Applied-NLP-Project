@@ -1,0 +1,55 @@
+JARVIS DEMO - HOW TO RUN (without VSCode)
+==========================================
+
+WHY: VSCode + the AI chat + Chrome all compete for CPU, which starves the
+audio engine and causes the glitch. Run the 2 services in their own windows,
+then CLOSE VSCode for the demo so Chrome gets the CPU.
+
+You need exactly TWO services: the BACKEND (port 5000) and the FRONTEND (8000).
+Nothing else needs to run.
+
+--------------------------------------------------------------------
+STEP 1 - Start the two services  (do this BEFORE closing VSCode)
+--------------------------------------------------------------------
+In File Explorer, open:   C:\Users\AJ\Applied-NLP-Project
+  - Double-click  START-BACKEND.bat    -> a black window opens. LEAVE IT OPEN.
+  - Double-click  START-FRONTEND.bat   -> a 2nd black window opens. LEAVE IT OPEN.
+
+(Each window keeps its service alive. Closing a window stops that service.)
+
+--------------------------------------------------------------------
+STEP 2 - Check they work
+--------------------------------------------------------------------
+Open Chrome ->  http://localhost:8000/index.html
+  The app loads and the log says: "Library loaded: 8 songs ready."
+Backend check (optional) ->  http://127.0.0.1:5000/health
+  Should show: {"status":"ok","version":"tier2"}
+
+--------------------------------------------------------------------
+STEP 3 - Free up CPU for clean audio
+--------------------------------------------------------------------
+  - CLOSE VSCode completely (this also closes the AI chat - that is fine).
+  - Close every other Chrome tab, and any other heavy apps.
+  - Plug into AC power (battery throttles the CPU and worsens glitches).
+  - Hard-refresh the app once:  Ctrl + F5   (loads the latest fixes)
+  - Keep the mic OFF while a loop is playing (turn it on only to speak a command).
+
+--------------------------------------------------------------------
+STEP 4 - Run the demo
+--------------------------------------------------------------------
+The two black windows must stay OPEN the whole time.
+TO STOP AFTERWARDS: close the two black windows.
+
+====================================================================
+FALLBACK - if a black window flashes and closes instantly (service errored),
+run the commands by hand instead:
+
+  Open PowerShell (Start menu -> type "PowerShell" -> Enter). For the BACKEND:
+    $env:PATH = "C:\Program Files\swipl\bin;" + $env:PATH
+    cd C:\Users\AJ\Applied-NLP-Project\backend\api
+    ..\venv\Scripts\python.exe server.py
+
+  Open a SECOND PowerShell window. For the FRONTEND:
+    cd C:\Users\AJ\Applied-NLP-Project\frontend
+    python -m http.server 8000
+====================================================================
