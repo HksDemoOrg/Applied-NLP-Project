@@ -98,11 +98,27 @@ EDIT WITH THE MOUSE (no network needed):
           lanes); the "↕" button makes lanes (and waveforms) taller.
   Typed commands still work too: "chop the drums into 8", "swap slice 1 and 8".
 
-SAMPLER (left panel, under the test pads): 8 pads on keys Z X C V B N M ,
-  Load a pad by dragging a selection onto it, right-click a waveform -> "To
-  sampler", or drop an audio file on it. Click or press the key to play.
-  Arm "REC", press play, and play pads: hits snap to the grid and loop in the
+SAMPLER (bottom tab "▣ Sampler", next to Voice Log): 8 pads on keys
+  Z X C V B N M ,   Click a pad to play + select it, then set PITCH, VOLUME,
+  ATTACK, RELEASE, FILTER on the right. Drag on the pad's waveform to CROP
+  (double-click = full). SLICE → 2/4/8 spreads it over the next pads.
+  SEND → KICK/SNARE/HIHAT/CLAP puts it on that drum pad as a one-shot, so you
+  program it like the other pads (click the lane, sequencer, beatbox).
+  Load pads: drag a waveform selection (the tab opens while you drag), right-
+  click a waveform -> "To sampler", or drop an audio file on a pad.
+  Arm REC, press play, and play pads: hits snap to the grid and loop in the
   SAMPLER lane under the drums. Click a hit in that lane to delete it.
+  NOTE: the command box lives in the Voice Log tab - click back to it to type.
+
+DRUM KIT SPLIT: right-click the drums waveform -> "Split drums into kit", or
+  type "split the drums into a kit". Pads 1-4 get kick / snare / hat / clap
+  one-shots and the groove lands in the SAMPLER lane (mute the drums lane to
+  hear the kit replay it). Browser-only frequency-band method (same as
+  prepare_song.py); real drum-separation models are a V2 item.
+
+SOUND-ALIKE (library songs): "give me a snare like the snare from good
+  morning" puts that song's snare one-shot on a free sampler pad -> SEND it
+  to SNARE. Works for the 8 prepared songs in the library.
 
 COST: default model Stable Audio 2.5 = about $0.20 per generation.
   Cheaper option: FAL_MODEL=fal-ai/stable-audio-3/small/music/text-to-audio

@@ -430,6 +430,8 @@ function _clipMenu(ch, t, x, y) {
     { label: 'Select whole clip', act: 'selectall', key: 'dbl-click', fn: () => selectWholeClip(ch) },
     { row: 'Chop', buttons: [2, 4, 8, 16].map(n => ({ label: String(n), act: `chop${n}`, fn: () => setSlices(ch, n) }))
       .concat(slicesOf(ch) ? [{ label: '✕', act: 'unslice', title: 'Remove slice markers', fn: () => setSlices(ch, 0) }] : []) },
+    { label: 'Split drums into kit → sampler', act: 'kit', disabled: typeof splitDrumKit !== 'function',
+      fn: () => splitDrumKit(ch) },
     { label: 'Shuffle slices', act: 'shuffle', disabled: !slicesOf(ch), fn: () => handleChopEdit(ch, 'shuffle') },
     { label: 'Restore original clip', act: 'restore', disabled: !edited, fn: () => editRestore(ch) },
     '-',
@@ -520,6 +522,8 @@ function _initEditorMouse() {
         _drag.ghost.className = 'ed-ghost';
         _drag.ghost.style.width = Math.max(8, w) + 'px';
         document.body.appendChild(_drag.ghost);
+        // show the sampler pads as drop targets while dragging
+        if (typeof showSamplerTab === 'function') showSamplerTab();
       }
       if (_drag.started) {
         _drag.ghost.style.left = (e.clientX - _drag.grabPx) + 'px';

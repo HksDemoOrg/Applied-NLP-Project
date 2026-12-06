@@ -25,15 +25,41 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 
-def make_wav(seconds=16.0, sr=22050, bpm=140):
-    """Kick-ish thump on every beat so the clip is audibly a loop."""
+def make_wav(seconds=16.0, sr=44100, bpm=140):
+    """Synthetic drum loop: kick on beats 1 & 3, snare on 2 & 4, closed hats on
+    8ths — so the browser kit split (kit.js) has something real to find."""
+    import random
+    rnd = random.Random(7)
     n = int(seconds * sr)
-    beat = int(sr * 60 / bpm)
+    beat = 60 / bpm
+    out = [0.0] * n
+
+    def add(t0, dur, fn):
+        s0 = int(t0 * sr)
+        for k in range(int(dur * sr)):
+            if s0 + k >= n:
+                break
+            out[s0 + k] += fn(k / sr)
+
+    t, b = 0.0, 0
+    while t < seconds:
+        if b % 2 == 0:   # kick
+            add(t, 0.35, lambda x: 0.9 * math.sin(2 * math.pi * (45 + 110 * math.exp(-x * 30)) * x) * math.exp(-x * 9))
+        else:            # snare: noise + 190 Hz body
+            add(t, 0.25, lambda x: (0.5 * (rnd.random() * 2 - 1) + 0.4 * math.sin(2 * math.pi * 190 * x)) * math.exp(-x * 18))
+        for h in (0, 0.5):  # hats: differentiated noise ~ high-passed
+            prev = [0.0]
+            def hat(x, prev=prev):
+                w = rnd.random() * 2 - 1
+                v = w - prev[0]
+                prev[0] = w
+                return 0.18 * v * math.exp(-x * 60)
+            add(t + h * beat, 0.06, hat)
+        t += beat
+        b += 1
     frames = bytearray()
-    for i in range(n):
-        t = (i % beat) / sr
-        v = math.sin(2 * math.pi * (50 + 120 * math.exp(-t * 30)) * t) * math.exp(-t * 8)
-        frames += struct.pack('<h', int(max(-1, min(1, v)) * 20000))
+    for v in out:
+        frames += struct.pack('<h', int(max(-1, min(1, v)) * 26000))
     buf = io.BytesIO()
     with wave.open(buf, 'wb') as w:
         w.setnchannels(1); w.setsampwidth(2); w.setframerate(sr); w.writeframes(bytes(frames))

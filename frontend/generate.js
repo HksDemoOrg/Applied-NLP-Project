@@ -257,6 +257,7 @@ function rewriteStemAliases(cmd) {
 // Single entry point used by routeCmd (llm.js). Returns true when handled.
 function handleGenCmd(cmd) {
   if (isGenerateRequest(cmd)) { generateBeat(cmd); return true; }
+  if (typeof isKitCommand === 'function' && isKitCommand(cmd)) { handleKitCmd(cmd); return true; }
   if (isSeparateRequest(cmd)) { separateStems(); return true; }
   if (typeof isChopRequest === 'function' && isChopRequest(cmd)) { handleChopCmd(cmd); return true; }
   return false;
