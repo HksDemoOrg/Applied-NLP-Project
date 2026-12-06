@@ -250,7 +250,7 @@
           <div class="voice-input-row">
             <div class="voice-orb" id="voiceOrb" onclick="toggleVoice()">🎤</div>
             <input class="voice-text-input" id="voiceInput"
-                   placeholder="Type a command or click 🎤 for voice..."
+                   placeholder="Type a command, e.g. &quot;generate a dark trap beat, 140 bpm&quot;, or click 🎤..."
                    onkeydown="if(event.key==='Enter') sendCmd()">
             <button class="send-btn" onclick="sendCmd()">↑</button>
           </div>
@@ -336,6 +336,7 @@
   live-code.js     → depends on api (executeCode)
   llm.js           → depends on api, ui, plugin-memory, config, sequencer, history
   history.js       → depends on state, plugins (toneNodes/plugins refs)
+  generate.js      → depends on config (LOGIC_LM_URL), samples, transport, library (_fetchAudioBuffer)
   main.js          → init — must be last
 -->
 <script src="state.js"></script>
@@ -354,6 +355,7 @@
 <script src="export.js"></script>
 <script src="project.js"></script>
 <script src="library.js"></script>
+<script src="generate.js"></script>
 <script src="main.js"></script>
 </body>
 </html>

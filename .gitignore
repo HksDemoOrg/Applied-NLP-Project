@@ -8,3 +8,4 @@ __pycache__/
 .codegraph/
 .venv/
 repomix-output.xml
+backend/api/generated/

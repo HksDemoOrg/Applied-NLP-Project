@@ -94,6 +94,15 @@ function routeCmd(cmd) {
     return;
   }
 
+  // fal.ai beat generation: "generate a dark trap beat, 140 bpm" /
+  // "make me a lofi loop". Goes to the Flask backend's /generate (fal), not
+  // the LLM, and loads the result as a looping clip (generate.js).
+  if (typeof isGenerateRequest === "function" && isGenerateRequest(cmd)) {
+    if (typeof Tone !== "undefined") Tone.start().catch(() => {}); // still inside the key/click gesture
+    generateBeat(cmd);
+    return;
+  }
+
   // Pronoun / coreference resolution: "make it dirtier" after "mute the snare"
   // → "make the snare dirtier". Updates lastChannel from explicit mentions and
   // substitutes bare pronouns. Must run BEFORE classify so the resolved cmd

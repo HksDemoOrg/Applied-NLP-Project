@@ -1,0 +1,140 @@
+// ─────────────────────────────────────────────
+// generate.js — "generate a dark trap beat, 140 bpm" → fal.ai → looping clip
+//
+// Plain-language request → Flask backend POST /generate (the backend holds
+// FAL_KEY and calls fal; the key never reaches the browser) → audio clip →
+// trimmed to exactly one transport cycle (8 bars at the requested BPM) →
+// loaded onto the GEN_PAD as a waveform clip with one hit at t=0, the same
+// mechanism loadSongDrumLoop uses. Because it lives on a normal pad, every
+// existing command still works on it ("make the kick punchier", "add reverb
+// to it", "drop", "tape stop"), and the other pads can play over it.
+//
+// If fal is unreachable the backend answers with the closest cached clip
+// (source: 'cache'), so a rehearsal on good wifi makes the demo wifi-proof.
+// ─────────────────────────────────────────────
+
+const GENERATE_URL = LOGIC_LM_URL.replace(/\/command$/, '/generate');
+const GEN_BASE_URL = LOGIC_LM_URL.replace(/\/command$/, '');
+const GEN_PAD = 'kick'; // same pad as the song drum loop; label is cosmetic
+
+// Genre → default tempo when the user gives no BPM.
+const GENRE_BPM = [
+  [/\b(d(rum)?\s*(n|and|&)\s*b(ass)?|dnb|jungle)\b/, 174],
+  [/\b(dubstep|riddim)\b/, 140],
+  [/\b(trap|drill|phonk)\b/, 140],
+  [/\b(techno)\b/, 130],
+  [/\b(house|disco|edm)\b/, 124],
+  [/\b(afro\s*beats?|amapiano|reggaeton|dancehall)\b/, 105],
+  [/\b(boom\s*bap|hip\s*-?\s*hop|rap|funk)\b/, 92],
+  [/\b(lo\s*-?\s*fi|chill\s*hop|jazz)\b/, 80],
+];
+
+// "generate …", "make me a … beat", "create a lofi loop", "/gen …"
+function isGenerateRequest(cmd) {
+  const lower = String(cmd || '').toLowerCase().trim();
+  if (/^\/?gen(erate)?\b/.test(lower)) return true;
+  return /^(please\s+)?(make|create|compose|produce|cook\s+up|give)\s+(me\s+)?(a|an|some|another|new)\b/.test(lower) &&
+         /\b(beat|loop|groove|instrumental|track|rhythm)s?\b/.test(lower);
+}
+
+// Pull a BPM out of the text, else a genre default, else the current tempo.
+function parseGenerateBpm(cmd) {
+  const lower = String(cmd || '').toLowerCase();
+  const m = lower.match(/\b(\d{2,3})\s*-?\s*(bpm|beats per minute)\b/) ||
+            lower.match(/\b(?:at|tempo)\s+(\d{2,3})\b/);
+  if (m) {
+    const n = parseInt(m[1], 10);
+    if (n >= 60 && n <= 200) return n;
+  }
+  for (const [re, v] of GENRE_BPM) if (re.test(lower)) return v;
+  return (typeof bpm === 'number' && bpm >= 60 && bpm <= 200) ? bpm : 120;
+}
+
+// Strip the command verb so fal gets a description, not an instruction.
+function generatePromptFromCmd(cmd) {
+  return String(cmd || '')
+    .replace(/^\s*\/?gen(erate)?\s*:?\s*/i, '')
+    .replace(/^\s*(please\s+)?(make|create|compose|produce|cook\s+up|give)\s+(me\s+)?/i, '')
+    .replace(/^\s*(a|an|some|another|new)\s+/i, '')
+    .trim() || 'hip hop drum loop';
+}
+
+// One transport cycle = TIMELINE_S at the reference 120 BPM = 8 bars.
+function loopSecondsAt(b) {
+  return TIMELINE_S * 120 / b;
+}
+
+// Copy the first `seconds` of an AudioBuffer (fade the last 8 ms to avoid a click).
+function trimAudioBuffer(buf, seconds) {
+  const len = Math.min(buf.length, Math.round(seconds * buf.sampleRate));
+  if (len >= buf.length) return buf;
+  const out = Tone.context.createBuffer(buf.numberOfChannels, len, buf.sampleRate);
+  const fade = Math.min(len, Math.round(0.008 * buf.sampleRate));
+  for (let c = 0; c < buf.numberOfChannels; c++) {
+    const src = buf.getChannelData(c).subarray(0, len);
+    const dst = out.getChannelData(c);
+    dst.set(src);
+    for (let i = 0; i < fade; i++) dst[len - 1 - i] *= i / fade;
+  }
+  return out;
+}
+
+let _generating = false;
+
+async function generateBeat(cmd) {
+  if (_generating) { showToast('Still generating…'); return false; }
+  _generating = true;
+  const targetBpm = parseGenerateBpm(cmd);
+  const prompt = generatePromptFromCmd(cmd);
+  const seconds = loopSecondsAt(targetBpm);
+  addLog('JARVIS', `[GENERATE] → fal.ai: "${prompt}" @ ${targetBpm} BPM (${seconds.toFixed(1)}s loop)…`, null);
+  showToast('Generating beat…');
+
+  try {
+    if (!synthsReady && typeof initSynths === 'function') await initSynths();
+
+    const r = await fetch(GENERATE_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prompt, bpm: targetBpm, seconds }),
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok || data.status !== 'ok') {
+      addLog('JARVIS', `Generation failed: ${data.message || data.fal_error || `HTTP ${r.status}`}`, null);
+      showToast('Generation failed');
+      return false;
+    }
+
+    const clipBpm = data.bpm || targetBpm;
+    const raw = await _fetchAudioBuffer(GEN_BASE_URL + data.url);
+    const buf = trimAudioBuffer(raw, loopSecondsAt(clipBpm));
+
+    if (typeof pushUndo === 'function') pushUndo();
+    loadSampleFromBuffer(GEN_PAD, buf, `AI: ${prompt.slice(0, 28)}`);
+    if (channelSource[GEN_PAD]) channelSource[GEN_PAD].isClip = true;
+    if (hitLog[GEN_PAD]) hitLog[GEN_PAD].length = 0;
+    hitLog[GEN_PAD].push(makeHit(0, 1));
+    setBpm(clipBpm);
+    if (typeof lastChannel !== 'undefined') lastChannel = GEN_PAD; // "make it punchier" → this clip
+    if (typeof clearSongContext === 'function') clearSongContext();
+    if (typeof renderAllMarkers === 'function') renderAllMarkers(GEN_PAD);
+
+    if (data.source === 'cache') {
+      addLog('JARVIS', `fal unreachable (${data.fal_error || 'offline'}) — playing cached clip "${data.prompt}".`, null);
+    } else {
+      const cost = data.approx_cost_usd != null ? `, ~$${data.approx_cost_usd}` : '';
+      addLog('JARVIS', `Generated in ${data.elapsed}s with ${data.model}${cost}. Loaded on ${GEN_PAD.toUpperCase()} pad.`, null);
+    }
+    emitCode(`generateBeat(${JSON.stringify(cmd)})`);
+
+    if (typeof isPlaying !== 'undefined' && isPlaying) scheduleAllHits();
+    else startPlayback();
+    return true;
+  } catch (e) {
+    addLog('JARVIS', `Generation failed: ${e.message}. Is the backend running (START-BACKEND.bat)?`, null);
+    showToast('Generation failed');
+    return false;
+  } finally {
+    _generating = false;
+  }
+}

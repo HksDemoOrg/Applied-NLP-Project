@@ -53,3 +53,28 @@ run the commands by hand instead:
     cd C:\Users\AJ\Applied-NLP-Project\frontend
     python -m http.server 8000
 ====================================================================
+
+====================================================================
+AI BEAT GENERATION (fal.ai) - "generate a dark trap beat, 140 bpm"
+====================================================================
+SETUP (once): open  backend\api\.env  in Notepad and add a line:
+    FAL_KEY=your-fal-key-here
+  Save, then restart START-BACKEND.bat. Its window should print
+  "POST http://localhost:5000/generate   (fal.ai beat, FAL_KEY set)".
+  (.env is gitignored - the key stays on this laptop.)
+
+USE: type in the command box (or say it):
+    generate a dark trap beat, punchy 808s, 140 bpm
+  Also works: "make me a lofi beat", "create a house groove", "/gen ...".
+  The beat loads on the KICK pad as an 8-bar loop and starts playing.
+  Then the normal commands work on it: "make it punchier", "drop", ...
+
+WIFI-PROOF: every successful generation is saved in backend\api\generated\.
+  If fal fails (no wifi, timeout, credits), the backend plays the saved clip
+  that best matches the prompt instead. REHEARSE EACH DEMO PROMPT ONCE on
+  good wifi so the cache has them. To force cache-only (no network at all),
+  add  JARVIS_GEN_OFFLINE=1  to .env and restart the backend.
+
+COST: default model Stable Audio 2.5 = about $0.20 per generation.
+  Cheaper option: FAL_MODEL=fal-ai/stable-audio-3/small/music/text-to-audio
+  (about $0.02). Check: http://127.0.0.1:5000/generate/status
