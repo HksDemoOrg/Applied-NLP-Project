@@ -235,12 +235,17 @@ async function loadSoundalike(drum, song) {
   }
 }
 
-function isKitCommand(cmd) { return isKitSplitRequest(cmd) || !!parseSoundalike(cmd); }
+function isKitCommand(cmd) {
+  return isKitSplitRequest(cmd) || !!parseSoundalike(cmd) || (typeof isDrumSepRequest === 'function' && isDrumSepRequest(cmd)) ||
+    (typeof isKitMatchRequest === 'function' && isKitMatchRequest(cmd));
+}
 function handleKitCmd(cmd) {
+  if (typeof isKitMatchRequest === 'function' && isKitMatchRequest(cmd)) return handleKitMatchCmd(cmd);
   const like = parseSoundalike(cmd);
   if (like) { loadSoundalike(like.drum, like.song); return true; }
   const ch = _drumSourceLane();
   if (!ch) { addLog('JARVIS', 'Generate a beat (or load drums) first, then split it into a kit.', null); return true; }
-  splitDrumKit(ch);
+  if (typeof isDrumSepRequest === 'function' && isDrumSepRequest(cmd)) splitDrumKitML(ch);
+  else splitDrumKit(ch);
   return true;
 }

@@ -432,6 +432,8 @@ function _clipMenu(ch, t, x, y) {
       .concat(slicesOf(ch) ? [{ label: '✕', act: 'unslice', title: 'Remove slice markers', fn: () => setSlices(ch, 0) }] : []) },
     { label: 'Split drums into kit → sampler', act: 'kit', disabled: typeof splitDrumKit !== 'function',
       fn: () => splitDrumKit(ch) },
+    { label: 'Split drums with AI separation → sampler', act: 'kitai', disabled: typeof splitDrumKitML !== 'function',
+      fn: () => splitDrumKitML(ch) },
     { label: 'Shuffle slices', act: 'shuffle', disabled: !slicesOf(ch), fn: () => handleChopEdit(ch, 'shuffle') },
     { label: 'Restore original clip', act: 'restore', disabled: !edited, fn: () => editRestore(ch) },
     '-',

@@ -340,6 +340,8 @@
   editor.js        → waveform editor + zoom; wraps renderAllMarkers/buildTimeline (transport) and _captureState/_applyState (history)
   sampler.js       → 8-pad sampler in a bottom tab; wraps scheduleAllHits/stopPlayback/clearSession (transport); uses editor menu
   kit.js           → drum loop → kick/snare/hat/clap one-shots + groove (sampler); "snare like <song>" (library)
+  drumsep.js       → neural drum separation (onnxruntime-web, lazy-loaded) → kick/snare/hat/tom kit; falls back to kit.js
+  kitmatch.js      → index your kits folder (IndexedDB) + "find a snare like this" by sound-vector cosine search; needs drumsep.js (dsFFT), sampler.js
   main.js          → init — must be last
 -->
 <script src="state.js"></script>
@@ -362,6 +364,8 @@
 <script src="editor.js"></script>
 <script src="sampler.js"></script>
 <script src="kit.js"></script>
+<script src="drumsep.js"></script>
+<script src="kitmatch.js"></script>
 <script src="main.js"></script>
 </body>
 </html>

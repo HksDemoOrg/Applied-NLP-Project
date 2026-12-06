@@ -9,3 +9,4 @@ __pycache__/
 .venv/
 repomix-output.xml
 backend/api/generated/
+frontend/models/

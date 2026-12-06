@@ -114,11 +114,34 @@ DRUM KIT SPLIT: right-click the drums waveform -> "Split drums into kit", or
   type "split the drums into a kit". Pads 1-4 get kick / snare / hat / clap
   one-shots and the groove lands in the SAMPLER lane (mute the drums lane to
   hear the kit replay it). Browser-only frequency-band method (same as
-  prepare_song.py); real drum-separation models are a V2 item.
+  prepare_song.py): fast, works offline, rough on busy mixes.
 
-SOUND-ALIKE (library songs): "give me a snare like the snare from good
-  morning" puts that song's snare one-shot on a free sampler pad -> SEND it
-  to SNARE. Works for the 8 prepared songs in the library.
+AI DRUM SEPARATION: right-click the drums waveform -> "Split drums with AI
+  separation", or type "split the drums with ai". A trained model (Timbrica
+  drum separator, runs IN the browser via onnxruntime-web) splits the loop
+  into kick / snare / toms; hats + cymbals are what is left. Pads 1-4 get
+  one-shots cut from the clean stems, pads 5-8 the isolated stem loops
+  (press B / N / M to hear each part alone), groove in the SAMPLER lane.
+  FIRST RUN downloads ~80 MB (3 models ~60 MB + runtime) - do it once on
+  good wifi before the talk; the models are then kept in the browser cache. No network -> it says so and uses
+  the quick band split instead. Model licence: non-commercial (CC BY-NC-SA).
+  Offline copy: put drums-kick-fp16.onnx, drums-snare-r2-fp16.onnx,
+  drums-toms-fp16.onnx in frontend/models/drumsep/ (gitignored).
+
+YOUR KITS: SAMPLER tab -> "📁 MY KITS" -> pick your drum kits folder (one-
+  shots up to 3 MB; drum type comes from file/folder names like Kicks/,
+  SD_01, hat). Indexed once, kept in this browser (IndexedDB), nothing is
+  uploaded. Then select any pad -> "≈ FIND SIMILAR" (or type "find a snare
+  like this in my kits"): the closest sound of the same type goes on a free
+  pad and the top 5 show as buttons (click = swap it in, Ctrl+Z = back).
+  Matching = 49-number sound fingerprint + nearest-vector search (what
+  pgvector does; the store moves to pgvector later). Hum/text queries need a
+  learned embedding (CLAP) - not built yet.
+
+SOUND-ALIKE: "give me a snare like the snare from good morning" puts that
+  song's snare one-shot on a free sampler pad -> SEND it to SNARE. If your
+  kits are indexed, the closest snare FROM YOUR KITS lands on the next pad.
+  Only Good Morning has prepared one-shots right now.
 
 COST: default model Stable Audio 2.5 = about $0.20 per generation.
   Cheaper option: FAL_MODEL=fal-ai/stable-audio-3/small/music/text-to-audio
