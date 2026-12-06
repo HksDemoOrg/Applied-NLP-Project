@@ -29,12 +29,14 @@ const GENRE_BPM = [
   [/\b(lo\s*-?\s*fi|chill\s*hop|jazz)\b/, 80],
 ];
 
-// "generate …", "make me a … beat", "create a lofi loop", "/gen …"
+// "generate …", "make me a … beat", "create a house groove", "/gen …"
 function isGenerateRequest(cmd) {
   const lower = String(cmd || '').toLowerCase().trim();
   if (/^\/?gen(erate)?\b/.test(lower)) return true;
+  // "loop"/"track" are left out on purpose: "make a loop on track 2" is the
+  // mic looper (looper.js), not generation. Use "generate … loop" for those.
   return /^(please\s+)?(make|create|compose|produce|cook\s+up|give)\s+(me\s+)?(a|an|some|another|new)\b/.test(lower) &&
-         /\b(beat|loop|groove|instrumental|track|rhythm)s?\b/.test(lower);
+         /\b(beat|groove|instrumental|rhythm)s?\b/.test(lower);
 }
 
 // Pull a BPM out of the text, else a genre default, else the current tempo.

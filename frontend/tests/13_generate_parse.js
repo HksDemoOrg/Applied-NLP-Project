@@ -19,11 +19,12 @@ vm.runInContext(fs.readFileSync(`${root}/generate.js`, 'utf-8'), ctx);
 
 console.log('--- routing ---');
 const yes = ['generate a dark trap beat, 140 bpm', 'Generate lofi drums', '/gen house groove',
-             'make me a boom bap beat', 'create a lofi loop', 'make a trap beat at 150',
+             'make me a boom bap beat', 'create a lofi beat', 'generate a lofi loop', 'make a trap beat at 150',
              'cook up a drill beat', 'give me a new afrobeats groove'];
 const no  = ['make the drums punchier', 'make it darker', 'make the kick louder',
              'use the drums from thriller', 'create more space on the snare', 'add reverb to the snare',
-             'make a pattern on the kick', 'generator noise on the hats'];
+             'make a pattern on the kick', 'generator noise on the hats',
+             'make a loop on track 2', 'record a loop', 'create a new track'];
 yes.forEach(c => eq(`generate: "${c}"`, ctx.isGenerateRequest(c), true));
 no.forEach(c  => eq(`not generate: "${c}"`, ctx.isGenerateRequest(c), false));
 

@@ -66,6 +66,7 @@ SETUP (once): open  backend\api\.env  in Notepad and add a line:
 USE: type in the command box (or say it):
     generate a dark trap beat, punchy 808s, 140 bpm
   Also works: "make me a lofi beat", "create a house groove", "/gen ...".
+  (Say "generate ... loop" for loops; "make a loop" stays with the mic looper.)
   The beat loads on the KICK pad as an 8-bar loop and starts playing.
   Then the normal commands work on it: "make it punchier", "drop", ...
 
