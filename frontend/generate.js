@@ -82,6 +82,19 @@ function trimAudioBuffer(buf, seconds) {
 }
 
 let _generating = false;
+let lastGenerated = null; // { url, bpm, prompt } of the clip now on GEN_PAD
+
+// Start a just-loaded clip at the transport's current loop position, so a
+// new or edited clip is heard right away instead of at the next loop top.
+function syncClipNow(ch) {
+  const src = channelSource[ch];
+  if (!src || !src.player || typeof isPlaying === 'undefined' || !isPlaying) return;
+  if (Tone.Transport.state !== 'started') return;
+  const off = Tone.Transport.progress * loopSecondsAt(bpm);
+  const dur = src.buffer && src.buffer.duration;
+  if (!dur || off >= dur - 0.05) return;
+  try { src.player.stop(); src.player.start(Tone.now() + 0.02, off + 0.02); } catch (e) {}
+}
 
 async function generateBeat(cmd) {
   if (_generating) { showToast('Still generating…'); return false; }
@@ -112,6 +125,15 @@ async function generateBeat(cmd) {
     const buf = trimAudioBuffer(raw, loopSecondsAt(clipBpm));
 
     if (typeof pushUndo === 'function') pushUndo();
+    if (stemsActive) { // a fresh beat replaces the old stems on the other pads
+      ['snare', 'hihat'].forEach(ch => {
+        if (typeof resetChannelToSynth === 'function') resetChannelToSynth(ch);
+        if (hitLog[ch]) hitLog[ch].length = 0;
+        if (typeof renderAllMarkers === 'function') renderAllMarkers(ch);
+      });
+    }
+    stemsActive = false;
+    lastGenerated = { url: data.url, bpm: clipBpm, prompt: data.prompt || prompt };
     loadSampleFromBuffer(GEN_PAD, buf, `AI: ${prompt.slice(0, 28)}`);
     if (channelSource[GEN_PAD]) channelSource[GEN_PAD].isClip = true;
     if (hitLog[GEN_PAD]) hitLog[GEN_PAD].length = 0;
@@ -139,4 +161,99 @@ async function generateBeat(cmd) {
   } finally {
     _generating = false;
   }
+}
+
+// ─────────────────────────────────────────────
+// STEMS — "split it into stems": Demucs on fal splits the generated clip into
+// drums / bass / other(melody); each lands on its own pad so volume, FX, mute
+// and chopping work per instrument. Stems are cached by the backend.
+// ─────────────────────────────────────────────
+const STEM_PADS = { drums: 'kick', bass: 'snare', other: 'hihat' };
+const STEM_LABELS = { drums: 'AI drums', bass: 'AI bass', other: 'AI melody' };
+const SEPARATE_URL = LOGIC_LM_URL.replace(/\/command$/, '/separate');
+let stemsActive = false;
+
+function isSeparateRequest(cmd) {
+  const lower = String(cmd || '').toLowerCase();
+  if (/\bfrom\b/.test(lower)) return false; // "the bass from thriller" = song library
+  if (/\b(remove|unload|delete|clear|get\s+rid|take\s+off|mute|solo)\b/.test(lower)) return false; // stem library cmds
+  if (/\bstems\b/.test(lower)) return true;
+  return /\b(split|separate)\s+(it|the\s+(beat|loop|track)|this)\b/.test(lower) ||
+         /\bbreak\s+(it|the\s+(beat|loop))\s+(up|apart|down)\b/.test(lower);
+}
+
+let _separating = false;
+async function separateStems() {
+  if (!lastGenerated) {
+    addLog('JARVIS', 'Generate a beat first, then say "split it into stems".', null);
+    return false;
+  }
+  if (_separating) { showToast('Still splitting…'); return false; }
+  _separating = true;
+  addLog('JARVIS', '[STEMS] → fal.ai Demucs: splitting into drums / bass / melody…', null);
+  showToast('Splitting stems…');
+  try {
+    const r = await fetch(SEPARATE_URL, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: lastGenerated.url }),
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok || data.status !== 'ok') {
+      addLog('JARVIS', `Stem split failed: ${data.message || data.fal_error || `HTTP ${r.status}`}`, null);
+      showToast('Stem split failed');
+      return false;
+    }
+    const loopLen = loopSecondsAt(lastGenerated.bpm);
+    const bufs = await Promise.all(Object.keys(STEM_PADS).map(async k =>
+      [k, trimAudioBuffer(await _fetchAudioBuffer(GEN_BASE_URL + data.stems[k]), loopLen)]));
+    if (typeof pushUndo === 'function') pushUndo();
+    for (const [k, buf] of bufs) {
+      const ch = STEM_PADS[k];
+      loadSampleFromBuffer(ch, buf, STEM_LABELS[k]);
+      channelSource[ch].isClip = true;
+      hitLog[ch].length = 0;
+      hitLog[ch].push(makeHit(0, 1));
+      if (typeof renderAllMarkers === 'function') renderAllMarkers(ch);
+    }
+    stemsActive = true;
+    if (typeof isPlaying !== 'undefined' && isPlaying) {
+      scheduleAllHits();
+      Object.values(STEM_PADS).forEach(syncClipNow);
+    } else {
+      startPlayback();
+    }
+    addLog('JARVIS', `Stems ${data.source === 'cache' ? '(cached) ' : ''}loaded: KICK = drums, SNARE = bass, HIHAT = melody. ` +
+      'Say "mute the bass", "make the drums punchier", "chop the drums into 16"…', null);
+    emitCode('separateStems()');
+    return true;
+  } catch (e) {
+    addLog('JARVIS', `Stem split failed: ${e.message}. Is the backend running?`, null);
+    return false;
+  } finally {
+    _separating = false;
+  }
+}
+
+// After a split, let people say "drums / bass / melody" instead of pad names.
+const STEM_ALIAS_RE = [
+  [/\b(the\s+)?(drums?|drum\s+stem|percussion)\b/gi, 'the kick'],
+  [/\b(the\s+)?(bass(line)?|808s?|sub)\b/gi, 'the snare'],
+  [/\b(the\s+)?(melody|melodies|synths?|keys|chords|lead|instrumental)\b/gi, 'the hihat'],
+];
+function rewriteStemAliases(cmd) {
+  if (!stemsActive) return cmd;
+  const lower = String(cmd).toLowerCase();
+  if (/\bfrom\b/.test(lower) || isGenerateRequest(cmd) || isSeparateRequest(cmd)) return cmd;
+  let out = cmd;
+  STEM_ALIAS_RE.forEach(([re, rep]) => { out = out.replace(re, rep); });
+  if (out !== cmd) addLog('JARVIS', `(stems: "${cmd}" → "${out}")`, null);
+  return out;
+}
+
+// Single entry point used by routeCmd (llm.js). Returns true when handled.
+function handleGenCmd(cmd) {
+  if (isGenerateRequest(cmd)) { generateBeat(cmd); return true; }
+  if (isSeparateRequest(cmd)) { separateStems(); return true; }
+  if (typeof isChopRequest === 'function' && isChopRequest(cmd)) { handleChopCmd(cmd); return true; }
+  return false;
 }

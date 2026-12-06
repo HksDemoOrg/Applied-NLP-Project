@@ -51,11 +51,18 @@ def mock_fal_app(state):
             return jsonify({'detail': 'mock failure'}), 500
         if request.headers.get('Authorization') != 'Key test-key':
             return jsonify({'detail': 'bad key'}), 401
+        if 'demucs' in model:
+            return jsonify({k: {'url': f"{state['base']}/files/{k}.mp3"} for k in ('drums', 'bass', 'other')})
         return jsonify({'audio': {'url': f"{state['base']}/files/clip.wav", 'content_type': 'audio/wav'},
                         'seed': 42})
 
     @m.route('/files/clip.wav')
     def clip():
+        return Response(state['wav'], mimetype='audio/wav')
+
+    @m.route('/files/<stem>.mp3')
+    def stem(stem):
+        # served as WAV bytes under an .mp3 name: browsers decode by content
         return Response(state['wav'], mimetype='audio/wav')
 
     return m
@@ -152,7 +159,36 @@ def run_tests():
         check('SA3 body uses duration float', abs(b.get('duration', 0) - 15.98) < 1e-6 and b.get('output_format') == 'mp3', b)
         os.environ.pop('FAL_MODEL')
 
-        # 8. validation
+        # 8. stem split: fal demucs called with the clip's fal URL, stems cached
+        os.environ['FAL_RUN_URL'] = state['base']
+        clip_url = c.post('/generate', json={'prompt': 'boom bap beat', 'bpm': 92}).get_json()['url']
+        n = len(state['calls'])
+        r = c.post('/separate', json={'url': clip_url})
+        d = r.get_json()
+        check('separate → 200 source=fal', r.status_code == 200 and d.get('source') == 'fal', d)
+        call = state['calls'][-1]
+        check('separate calls fal-ai/demucs once', len(state['calls']) == n + 1 and call['model'] == 'fal-ai/demucs', call['model'])
+        check('separate sends the original fal audio url', call['body'].get('audio_url', '').endswith('/files/clip.wav'), call['body'])
+        check('separate returns drums/bass/other', sorted(d.get('stems', {})) == ['bass', 'drums', 'other'], d)
+        check('stem file served', c.get(d['stems']['bass']).status_code == 200)
+        r = c.post('/separate', json={'url': clip_url})
+        check('second split served from cache, no fal call', r.get_json().get('source') == 'cache' and len(state['calls']) == n + 1)
+        os.environ['JARVIS_GEN_OFFLINE'] = '1'
+        check('cached stems work offline', c.post('/separate', json={'url': clip_url}).get_json().get('source') == 'cache')
+        os.environ.pop('JARVIS_GEN_OFFLINE')
+        # an old cache entry without fal_url is sent inline as a data URI
+        idx = fg._load_index()
+        idx[0].pop('fal_url', None); idx[0].pop('stems', None)
+        fg._save_index(idx)
+        c.post('/separate', json={'url': '/generated/' + idx[0]['file']})
+        check('no fal_url → data URI upload', state['calls'][-1]['body']['audio_url'].startswith('data:audio/wav;base64,'))
+        state['fail'] = True
+        r = c.post('/separate', json={'url': '/generated/' + idx[1]['file']})
+        check('split fails without cache → 503', r.status_code == 503, r.get_json())
+        state['fail'] = False
+        check('unknown clip → 404', c.post('/separate', json={'url': '/generated/nope.wav'}).status_code == 404)
+
+        # 9. validation
         check('empty prompt → 400', c.post('/generate', json={'prompt': '  '}).status_code == 400)
         s = c.get('/generate/status').get_json()
         check('status reports key set, no key value', s['fal_key_set'] is True and 'test-key' not in str(s), s)

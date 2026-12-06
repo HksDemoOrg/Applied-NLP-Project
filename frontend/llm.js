@@ -94,13 +94,14 @@ function routeCmd(cmd) {
     return;
   }
 
-  // fal.ai beat generation: "generate a dark trap beat, 140 bpm" /
-  // "make me a lofi loop". Goes to the Flask backend's /generate (fal), not
-  // the LLM, and loads the result as a looping clip (generate.js).
-  if (typeof isGenerateRequest === "function" && isGenerateRequest(cmd)) {
+  // fal.ai beat generation + stems + chopping (generate.js, chop.js):
+  // "generate a dark trap beat, 140 bpm", "split it into stems",
+  // "chop the drums into 8", "swap slice 2 and 5". Deterministic, no LLM.
+  // After a stem split, "drums/bass/melody" are rewritten to their pads.
+  if (typeof handleGenCmd === "function") {
+    cmd = rewriteStemAliases(cmd);
     if (typeof Tone !== "undefined") Tone.start().catch(() => {}); // still inside the key/click gesture
-    generateBeat(cmd);
-    return;
+    if (handleGenCmd(cmd)) return;
   }
 
   // Pronoun / coreference resolution: "make it dirtier" after "mute the snare"

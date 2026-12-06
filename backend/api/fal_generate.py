@@ -20,7 +20,15 @@ Env:
   FAL_RUN_URL          base URL of fal's sync API (default https://fal.run) — tests point it at a mock
   FAL_TIMEOUT          seconds before giving up on fal and using the cache (default 60)
   JARVIS_GEN_OFFLINE   "1" = never call fal, always serve from cache
+  FAL_STEMS_MODEL      fal endpoint for stem separation (default fal-ai/demucs)
+
+  POST /separate   {"url": "/generated/<file>"}
+     -> {"status": "ok", "source": "fal" | "cache", "stems": {"drums": "/generated/...", "bass": ..., "other": ...}}
+  Splits a generated clip into drums / bass / other (melody) with Demucs on
+  fal (~$0.0007 per second of audio, so ~1 cent per loop). Stems are cached
+  next to the clip, so a rehearsed split also works offline.
 """
+import base64
 import hashlib
 import json
 import os
@@ -42,6 +50,7 @@ PRICE_PER_CLIP = {
     'fal-ai/stable-audio-25/text-to-audio': 0.20,
     'fal-ai/stable-audio-3/small/music/text-to-audio': 0.0217,
 }
+STEMS = ['drums', 'bass', 'other']
 
 
 def _cfg():
@@ -51,6 +60,7 @@ def _cfg():
         'base': os.environ.get('FAL_RUN_URL', 'https://fal.run').rstrip('/'),
         'timeout': float(os.environ.get('FAL_TIMEOUT', 60)),
         'offline': os.environ.get('JARVIS_GEN_OFFLINE', '').strip() in ('1', 'true', 'yes'),
+        'stems_model': os.environ.get('FAL_STEMS_MODEL', 'fal-ai/demucs').strip(),
     }
 
 
@@ -138,7 +148,7 @@ def call_fal(cfg, prompt, bpm, seconds):
         f.write(a.content)
 
     entry = {'file': fname, 'prompt': prompt, 'bpm': bpm, 'model': cfg['model'],
-             'seed': data.get('seed'), 'created': time.time()}
+             'seed': data.get('seed'), 'created': time.time(), 'fal_url': url}
     idx = _load_index()
     idx.append(entry)
     _save_index(idx)
@@ -192,6 +202,85 @@ def generate():
     return jsonify({'status': 'error', 'source': None, 'fal_error': fal_error,
                     'message': 'fal call failed and there is no cached clip yet. '
                                'Run one generation on good wifi to fill the cache.'}), 503
+
+
+def _stem_paths_ok(entry):
+    stems = entry.get('stems') or {}
+    return all(stems.get(k) and os.path.exists(os.path.join(GEN_DIR, stems[k])) for k in STEMS)
+
+
+def call_fal_stems(cfg, entry):
+    """Demucs on fal. Uses the clip's original fal URL when we have it, else
+    sends the cached file inline as a data URI. Saves each stem next to the
+    clip and records them in the index entry. Returns elapsed seconds."""
+    t0 = time.time()
+    path = os.path.join(GEN_DIR, entry['file'])
+    audio_url = entry.get('fal_url')
+    if not audio_url:
+        mime = 'audio/mpeg' if path.endswith('.mp3') else 'audio/wav'
+        with open(path, 'rb') as f:
+            audio_url = f'data:{mime};base64,' + base64.b64encode(f.read()).decode()
+    r = requests.post(
+        f"{cfg['base']}/{cfg['stems_model']}",
+        headers={'Authorization': f"Key {cfg['key']}", 'Content-Type': 'application/json'},
+        json={'audio_url': audio_url, 'model': 'htdemucs', 'stems': STEMS, 'output_format': 'mp3'},
+        timeout=cfg['timeout'])
+    if r.status_code != 200:
+        raise RuntimeError(f'fal stems HTTP {r.status_code}: {r.text[:200]}')
+    data = r.json()
+    base = os.path.splitext(entry['file'])[0]
+    saved = {}
+    for k in STEMS:
+        f = data.get(k)
+        u = f.get('url') if isinstance(f, dict) else None
+        if not u:
+            raise RuntimeError(f'fal stems response missing {k}: {str(data)[:200]}')
+        a = requests.get(u, timeout=max(5.0, cfg['timeout'] - (time.time() - t0)))
+        a.raise_for_status()
+        name = f'{base}.{k}.mp3'
+        with open(os.path.join(GEN_DIR, name), 'wb') as fh:
+            fh.write(a.content)
+        saved[k] = name
+    idx = _load_index()
+    for e in idx:
+        if e.get('file') == entry['file']:
+            e['stems'] = saved
+    _save_index(idx)
+    entry['stems'] = saved
+    return time.time() - t0
+
+
+@bp.route('/separate', methods=['POST'])
+def separate():
+    body = request.get_json(silent=True) or {}
+    fname = os.path.basename(str(body.get('url', '')))
+    entry = next((e for e in _load_index() if e.get('file') == fname), None)
+    if not entry or not os.path.exists(os.path.join(GEN_DIR, fname)):
+        return jsonify({'status': 'error', 'message': f'no generated clip {fname!r} in the cache'}), 404
+
+    def ok(source, **extra):
+        stems = {k: f"/generated/{entry['stems'][k]}" for k in STEMS}
+        return jsonify({'status': 'ok', 'source': source, 'stems': stems, 'bpm': entry.get('bpm'), **extra})
+
+    if _stem_paths_ok(entry):
+        print(f'[separate] stems for {fname} served from cache')
+        return ok('cache')
+    cfg = _cfg()
+    if cfg['offline']:
+        err = 'offline mode (JARVIS_GEN_OFFLINE=1)'
+    elif not cfg['key']:
+        err = 'FAL_KEY is not set on the server'
+    else:
+        try:
+            elapsed = call_fal_stems(cfg, entry)
+            print(f'[separate] fal demucs ok in {elapsed:.1f}s -> {entry["stems"]}')
+            return ok('fal', elapsed=round(elapsed, 2))
+        except Exception as e:
+            err = str(e)
+    print(f'[separate] failed: {err}')
+    return jsonify({'status': 'error', 'fal_error': err,
+                    'message': f'stem split failed ({err}) and this clip has no cached stems. '
+                               'Split it once on good wifi to cache them.'}), 503
 
 
 @bp.route('/generated/<path:fname>', methods=['GET'])
