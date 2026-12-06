@@ -1,4 +1,4 @@
-// Unit tests for stems routing (generate.js) and chop parsing/rendering (chop.js).
+// Unit tests for stems routing (generate.js) and chop parsing + buffer ops (editor.js).
 const vm   = require('vm');
 const fs   = require('fs');
 const path = require('path');
@@ -18,7 +18,7 @@ const ctx = { console, Math, JSON, String, Array, Number, parseInt, RegExp,
 ctx.addLog = (_w, m) => ctx.logs.push(m);
 vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(`${root}/generate.js`, 'utf-8'), ctx);
-vm.runInContext(fs.readFileSync(`${root}/chop.js`, 'utf-8'), ctx);
+vm.runInContext(fs.readFileSync(`${root}/editor.js`, 'utf-8'), ctx);
 
 console.log('--- stem split routing ---');
 ['split it into stems', 'separate the stems', 'split the beat', 'give me the stems', 'break it apart', 'stem it out into stems']
@@ -58,24 +58,38 @@ eq('unmute slice 6',                P('unmute slice 6'), { op: 'unmute', ch: 'ki
 eq('shuffle the chops',             P('shuffle the chops'), { op: 'shuffle', ch: 'kick' });
 eq('reset the chops',               P('reset the chops'), { op: 'reset', ch: 'kick' });
 
-console.log('--- chopRender ---');
-// 4 slices of 4 samples each, values = slice index + 1
+console.log('--- buffer ops (editor.js) ---');
 function mkBuf(nc, len, sr) {
   const ch = Array.from({ length: nc }, () => new Float32Array(len));
   return { numberOfChannels: nc, length: len, sampleRate: sr, getChannelData: c => ch[c] };
 }
-const orig = mkBuf(1, 16, 1000); // sampleRate 1000 → fade = min(1, 3) = 1 sample
-for (let i = 0; i < 16; i++) orig.getChannelData(0)[i] = Math.floor(i / 4) + 1 + (i % 4) / 10;
-const r = (order) => Array.from(ctx.chopRender(orig, 4, order, mkBuf).getChannelData(0)).map(v => +v.toFixed(2));
-const id = [0, 1, 2, 3].map(i => ({ src: i, rev: false, mute: false }));
-eq('identity keeps middle samples', r(id).slice(1, 3), [1.1, 1.2]);
-const sw = id.map(o => ({ ...o })); [sw[0], sw[3]] = [sw[3], sw[0]];
-eq('swap 1↔4 puts slice 4 first',   r(sw).slice(1, 3), [4.1, 4.2]);
-const rv = id.map(o => ({ ...o })); rv[1].rev = true;
-eq('reverse slice 2',               r(rv).slice(5, 7), [2.2, 2.1]);
-const mu = id.map(o => ({ ...o })); mu[2].mute = true;
-eq('mute slice 3 is silent',        r(mu).slice(8, 12), [0, 0, 0, 0]);
-eq('edges de-clicked',              r(id)[0], 0);
+vm.runInContext('_mkBuf = __mk', Object.assign(ctx, { __mk: mkBuf }));
+// 1000 samples, value = index; declick touches ≤ 64 samples around each seam,
+// so compare points well away from seams.
+const ab = mkBuf(1, 10000, 1000);
+for (let i = 0; i < 10000; i++) ab.getChannelData(0)[i] = i;
+const at = (b, i) => b.getChannelData(0)[i];
+const rev = ctx.opReverse(ab, 2000, 6000);
+eq('reverse: 3000 → 4999', at(rev, 3000), 4999);
+eq('reverse: outside untouched', at(rev, 1000), 1000);
+eq('reverse: original untouched (immutable)', at(ab, 3000), 3000);
+const sil = ctx.opSilence(ab, 2000, 6000);
+eq('silence: inside is 0', at(sil, 4000), 0);
+eq('silence: outside kept', at(sil, 8000), 8000);
+const seg = ctx._segment(ab, 1000, 2000);
+eq('segment length', seg.length, 1000);
+const pst = ctx.opPaste(ab, seg, 7000);
+eq('paste overwrites at 7000', at(pst, 7500), 1500);
+eq('paste clipped at end keeps length', ctx.opPaste(ab, seg, 9500).length, 10000);
+// move [1000,3000) to start at 6000: rest = [0..999, 3000..9999]; result[6000..7999] = 1000..2999
+const mv = ctx.opMove(ab, 1000, 3000, 6000);
+eq('move: segment lands at 6000', at(mv, 7000), 2000);
+eq('move: gap closed (1500 → 3500)', at(mv, 1500), 3500);
+eq('move: after insert continues', at(mv, 9000), 9000);
+const sw = ctx.opSwap(ab, 0, 5000, 2500);
+eq('swap: 1000 ↔ 6000', [at(sw, 1000), at(sw, 6000)], [6000, 1000]);
+const ro = ctx.opReorder(ab, 0, 2500, [3, 2, 1, 0]);
+eq('reorder: slice 4 first', at(ro, 1250), 8750);
 
 console.log(`\n${failures} failure(s)`);
 process.exit(failures ? 1 : 0);

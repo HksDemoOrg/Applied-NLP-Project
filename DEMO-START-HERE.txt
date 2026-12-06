@@ -82,11 +82,27 @@ STEMS: after a beat is generated, say  "split it into stems".
   work per instrument (Jarvis maps drums/bass/melody to the pads).
   About $0.01 per split. Stems are cached too, so rehearse the split once.
 
-CHOP (splice): "chop the drums into 8" (or 4 / 16), then
-  "swap slice 1 and 8", "move slice 3 to 1", "repeat slice 2",
-  "reverse slice 3", "mute slice 6", "shuffle the chops", "unchop the drums".
-  Or use the mouse on the numbered boxes in the lane: drag a box onto another
-  to swap, click = reverse, shift-click = mute. No network needed.
+EDIT WITH THE MOUSE (no network needed):
+  SELECT  drag across a waveform, or across the numbered bar ruler above the
+          lanes. Snaps to the grid in the toolbar (1/16 etc.); hold Shift for
+          free. Double-click a waveform = select the whole clip.
+  MOVE    drag the highlighted selection to a new spot (audio in between
+          slides over, nothing is lost), onto another lane (pastes it there),
+          or onto a SAMPLER pad (loads it into the pad).
+  MENU    right-click a waveform: Reverse, Silence, Cut, Copy, Paste,
+          Duplicate, To sampler 1-8, Chop 2/4/8/16, Shuffle, Restore original.
+          After Chop, click a slice to select it, then drag it.
+  KEYS    Delete = silence, Ctrl+C / X / V, Esc = clear, Ctrl+Z / Ctrl+Y undo
+          and redo EVERY edit (and sampler loads / hits).
+  ZOOM    toolbar ZOOM - / + (or the - and + keys, or Ctrl+scroll on the
+          lanes); the "↕" button makes lanes (and waveforms) taller.
+  Typed commands still work too: "chop the drums into 8", "swap slice 1 and 8".
+
+SAMPLER (left panel, under the test pads): 8 pads on keys Z X C V B N M ,
+  Load a pad by dragging a selection onto it, right-click a waveform -> "To
+  sampler", or drop an audio file on it. Click or press the key to play.
+  Arm "REC", press play, and play pads: hits snap to the grid and loop in the
+  SAMPLER lane under the drums. Click a hit in that lane to delete it.
 
 COST: default model Stable Audio 2.5 = about $0.20 per generation.
   Cheaper option: FAL_MODEL=fal-ai/stable-audio-3/small/music/text-to-audio

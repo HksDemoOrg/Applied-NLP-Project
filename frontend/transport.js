@@ -1011,7 +1011,10 @@ function startPlayhead(loopLen, mode) {
     const line = document.getElementById('playheadLine');
     if (line) {
       const container = document.getElementById('tracksContainer');
-      const clipsWidth = container.offsetWidth - 140;
+      // v0.10: lanes can be zoomed wider than the container (editor.js), so
+      // measure a lane row rather than the container.
+      const row0 = container.querySelector('.track-row');
+      const clipsWidth = (row0 ? row0.offsetWidth : container.offsetWidth) - 140;
       const pixelPos = 140 + (pct * clipsWidth);
       line.style.left = pixelPos + 'px';
     }

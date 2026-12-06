@@ -337,7 +337,8 @@
   llm.js           → depends on api, ui, plugin-memory, config, sequencer, history
   history.js       → depends on state, plugins (toneNodes/plugins refs)
   generate.js      → depends on config (LOGIC_LM_URL), samples, transport, library (_fetchAudioBuffer)
-  chop.js          → depends on generate (syncClipNow), transport (wraps renderAllMarkers)
+  editor.js        → waveform editor + zoom; wraps renderAllMarkers/buildTimeline (transport) and _captureState/_applyState (history)
+  sampler.js       → 8-pad sampler; wraps scheduleAllHits/stopPlayback/clearSession (transport); uses editor menu
   main.js          → init — must be last
 -->
 <script src="state.js"></script>
@@ -357,7 +358,8 @@
 <script src="project.js"></script>
 <script src="library.js"></script>
 <script src="generate.js"></script>
-<script src="chop.js"></script>
+<script src="editor.js"></script>
+<script src="sampler.js"></script>
 <script src="main.js"></script>
 </body>
 </html>

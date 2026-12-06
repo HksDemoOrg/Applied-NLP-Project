@@ -90,8 +90,12 @@ function syncClipNow(ch) {
   const src = channelSource[ch];
   if (!src || !src.player || typeof isPlaying === 'undefined' || !isPlaying) return;
   if (Tone.Transport.state !== 'started') return;
-  const off = Tone.Transport.progress * loopSecondsAt(bpm);
+  // transport position and clip start, both in reference-120 seconds
+  const posRef = Tone.Transport.progress * TIMELINE_S;
+  const startT = (hitLog[ch] && hitLog[ch].length) ? hitT(hitLog[ch][0]) : 0;
+  const off = (posRef - startT) * 120 / bpm;
   const dur = src.buffer && src.buffer.duration;
+  if (off < 0) return;
   if (!dur || off >= dur - 0.05) return;
   try { src.player.stop(); src.player.start(Tone.now() + 0.02, off + 0.02); } catch (e) {}
 }
