@@ -385,6 +385,38 @@ function _looperFinalize(i, compSec) {
   _looperToast(`L${i + 1} ▶ LOOP`);
 }
 
+// v0.10: put any audio on a loop lane without the mic (sampler pad → SEND →
+// L1–L4). Starts on the next bar when the beat is playing, else right away;
+// after that it free-runs like a recorded take. Like takes, it lives outside
+// undo/save.
+function looperLoadBuffer(i, buf, name) {
+  const tr = looperTracks[i];
+  if (!tr || !buf || typeof Tone === 'undefined') return false;
+  if (tr.state === 'mic' || tr.state === 'recording' || tr.state === 'closing') _looperCancelTake(i, 'take replaced.');
+  if (!tr.gain) {
+    tr.gain = new Tone.Gain(1);
+    if (typeof masterBusIn !== 'undefined' && masterBusIn) tr.gain.connect(masterBusIn);
+    else tr.gain.toDestination();
+  }
+  if (tr.player) { try { tr.player.stop(); tr.player.dispose(); } catch (e) {} }
+  tr.player = new Tone.Player(buf);
+  tr.player.loop = true;
+  tr.player.connect(tr.gain);
+  tr.buffer = buf;
+  tr.durSec = buf.duration;
+  tr.name = name || 'audio';
+  tr.gain.gain.value = _looperGainFor(tr);
+  const playing = typeof isPlaying !== 'undefined' && isPlaying;
+  let at = Tone.now();
+  if (playing) { try { at = Tone.Transport.nextSubdivision('1m'); } catch (e) {} }
+  tr.player.start(at);
+  tr.state = 'playing';
+  renderLooper(i);
+  _looperLog(`Loop ${i + 1} ← "${tr.name}" (${tr.durSec.toFixed(2)}s), looping${playing ? ' from the next bar' : ''}. (M mutes, ✕ clears.)`);
+  _looperToast(`L${i + 1} ← ${tr.name}`);
+  return true;
+}
+
 // ── fader / mute / clear ─────────────────────────────────────────────────
 
 // Lane fader (L1-L4 sliders in the Volume panel). Same 0-100 → gain curve as

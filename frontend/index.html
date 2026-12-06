@@ -73,10 +73,16 @@
         <div class="focus-btn" id="focus-hihat" onclick="setFocus('hihat')">HI-HAT</div>
         <div class="focus-btn" id="focus-clap"  onclick="setFocus('clap')">CLAP</div>
       </div>
-      <button class="record-btn" id="recordBtn" onclick="toggleRecord()">
-        <span>●</span>
-        <span id="recordLabel">BEATBOX</span>
-      </button>
+      <div class="rec-row">
+        <button class="record-btn" id="padRecBtn" onclick="togglePadRecord();this.blur()" title="Record what you play on the pads (Q W E A, clicks, sampler keys). No microphone. Shortcut: R">
+          <span>●</span>
+          <span id="padRecLabel">REC</span>
+        </button>
+        <button class="record-btn" id="recordBtn" onclick="toggleRecord(true);this.blur()" title="Beatbox into the mic: Jarvis turns the sounds into drum hits (asks for mic permission)">
+          <span>🎤</span>
+          <span id="recordLabel">BEATBOX</span>
+        </button>
+      </div>
     </div>
 
     <!-- Drum pads -->

@@ -47,7 +47,7 @@ document.addEventListener('keydown', e => {
   }
 
   switch(e.key.toLowerCase()) {
-    case 'r': toggleRecord(); break;
+    case 'r': togglePadRecord(); break; // v0.10: R = REC pads, no mic (BEATBOX is its own button)
     case ' ': e.preventDefault(); togglePlay(); break;
     case 'q': manualHit('kick');  break;
     case 'w': manualHit('snare'); break;
@@ -117,7 +117,7 @@ initSampleDragDrop();
 renderSequencer();
 initLibrary(); // fetch library/index.json (song catalog for compose-from-parts)
 addLog('JARVIS', 'v0.8 ready. Drag .wav onto pads · Click ▦ Sequencer tab to program patterns · Beatbox + QUANTIZE turns hits into a pattern · Type "kick: 1 0 1 0..." in chat', null);
-addLog('JARVIS', 'Shortcuts: 0=all 1=kick 2=snare 3=hihat 4=clap · R=record · Space=play · Q/W/E/A=pads · Ctrl+Z=undo · Ctrl+S=save · Shift+click hit to select · Delete to remove selected', null);
+addLog('JARVIS', 'Shortcuts: 0=all 1=kick 2=snare 3=hihat 4=clap · R=record pads (no mic) · Space=play · Q/W/E/A=pads · Ctrl+Z=undo · Ctrl+S=save · Shift+click hit to select · Delete to remove selected', null);
 
 // v0.8.16: master FX popover toggle. Reads the live values into the
 // sliders on first open so they reflect current state (the LLM may have

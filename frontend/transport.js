@@ -79,7 +79,23 @@ function setFocus(mode) {
 // ─────────────────────────────────────────────
 // RECORD TOGGLE
 // ─────────────────────────────────────────────
-async function toggleRecord() {
+// v0.10: two ways to record. toggleRecord(true) = BEATBOX (mic → detected
+// hits, asks for mic permission). togglePadRecord() = REC: records what you
+// play on the pads / keys / sampler, and never touches the microphone.
+// Either button stops the take that is running.
+let recordUsesMic = true;
+function togglePadRecord() { return toggleRecord(isRecording ? recordUsesMic : false); }
+function _resetRecordButtons() {
+  const b = document.getElementById('recordBtn'), l = document.getElementById('recordLabel');
+  const pb = document.getElementById('padRecBtn'), pl = document.getElementById('padRecLabel');
+  if (b) b.classList.remove('recording');
+  if (l) l.textContent = 'BEATBOX';
+  if (pb) pb.classList.remove('recording');
+  if (pl) pl.textContent = 'REC';
+}
+
+async function toggleRecord(useMic) {
+  if (useMic === undefined) useMic = true;
   await Tone.start(); // v0.8.2: unlock AudioContext from this user gesture
   await initSynths();
 
@@ -88,7 +104,8 @@ async function toggleRecord() {
     // during the take are NOT individually snapshotted — undo rolls back
     // the entire take, which matches DAW expectations.
     if (typeof pushUndo === 'function') pushUndo();
-    const ok = await startMic();
+    recordUsesMic = !!useMic;
+    const ok = recordUsesMic ? await startMic() : true;
     isRecording = true;
     recordStart = Date.now();
     recordingPaused = false; // v0.8.5: fresh recording state
@@ -103,10 +120,18 @@ async function toggleRecord() {
 
     startPlayhead(TIMELINE_S, 'recording');
 
-    document.getElementById('recordBtn').classList.add('recording');
-    document.getElementById('recordLabel').textContent = 'STOP';
+    document.getElementById(recordUsesMic ? 'recordBtn' : 'padRecBtn').classList.add('recording');
+    document.getElementById(recordUsesMic ? 'recordLabel' : 'padRecLabel').textContent = 'STOP';
     document.getElementById('statusDot').className = 'status-dot recording';
 
+    if (!recordUsesMic) {
+      addLog('YOU', 'Started recording — pads', null);
+      addLog('JARVIS', 'Recording pads (no mic). Play Q W E A, click the pads, or the sampler keys Z…, ' +
+        'press ▶ first to play along with the beat. R or REC stops.', null);
+      showToast('● REC pads');
+      emitCode(`// ─── Take ${Date.now()} ───\nstartRecording('pads')`);
+      return;
+    }
     const focusLabel = FOCUS_COLORS[focusMode].label;
     addLog('YOU', `Started recording — ${focusLabel}`, null);
     addLog('JARVIS', ok
@@ -118,12 +143,11 @@ async function toggleRecord() {
   } else {
     isRecording = false;
     recordingPaused = false; // v0.8.5: clear pause flag when BEATBOX is turned off
-    stopMic();
+    if (recordUsesMic) stopMic();
 
     if (!isPlaying) stopPlayhead();
 
-    document.getElementById('recordBtn').classList.remove('recording');
-    document.getElementById('recordLabel').textContent = 'BEATBOX';
+    _resetRecordButtons();
     document.getElementById('statusDot').className = 'status-dot active';
     setTimeout(() => document.getElementById('statusDot').className = 'status-dot', 2000);
 
@@ -576,8 +600,7 @@ function clearSession() {
   // v0.9.1: CLEAR means the whole session — wipe the mic loop tracks too.
   if (typeof looperOnClearSession === 'function') looperOnClearSession();
 
-  document.getElementById('recordBtn').classList.remove('recording');
-  document.getElementById('recordLabel').textContent = 'BEATBOX';
+  _resetRecordButtons();
   document.getElementById('playBtn').textContent = '▶';
   document.getElementById('playBtn').classList.remove('active');
   document.getElementById('statusDot').className = 'status-dot';

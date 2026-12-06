@@ -184,6 +184,14 @@ function samplerSendToDrumPad(i, ch) {
   return true;
 }
 
+// Pad (cropped) → loop lane L1–L4 (looper.js), looping.
+function samplerSendToLoop(i, lane) {
+  const p = samplerPads[i];
+  if (!p || !p.buffer) { if (typeof showToast === 'function') showToast(`Pad ${i + 1} is empty`); return false; }
+  if (typeof looperLoadBuffer !== 'function') { addLog('JARVIS', 'Loop lanes are not available in this version.', null); return false; }
+  return looperLoadBuffer(lane, samplerCroppedBuffer(i, false), p.name);
+}
+
 function _flashPad(i) {
   const el = document.querySelector(`.sampler-pad[data-idx="${i}"]`);
   if (!el) return;
@@ -209,13 +217,17 @@ function samplerPress(i) {
   samplerSelect(i, true);
   if (!samplerPads[i] || !samplerPads[i].player) { if (typeof showToast === 'function') showToast(`Pad ${i + 1} is empty — drag audio onto it`); return; }
   let playNow = true;
-  if (samplerRec && typeof isPlaying !== 'undefined' && isPlaying) {
-    const pos = (Tone.Transport.ticks / (Tone.Transport.PPQ * 2)) % TIMELINE_S;
+  const playing = typeof isPlaying !== 'undefined' && isPlaying;
+  // the main REC (or BEATBOX) take records sampler keys too, playing or not
+  const mainTake = typeof isRecording !== 'undefined' && isRecording && !recordingPaused && recordStart;
+  if ((samplerRec && playing) || mainTake) {
+    const pos = playing ? (Tone.Transport.ticks / (Tone.Transport.PPQ * 2)) % TIMELINE_S
+                        : ((Date.now() - recordStart) / 1000) % TIMELINE_S;
     const step = (typeof _gridStep === 'function') ? _gridStep() : 0.125;
     let t = Math.round(pos / step) * step;
     if (t >= TIMELINE_S - 1e-6) t = 0;
     const ahead = ((t - pos) % TIMELINE_S + TIMELINE_S) % TIMELINE_S;
-    if (ahead > 0.001 && ahead < step) playNow = false; // the scheduled copy plays it in a moment
+    if (playing && ahead > 0.001 && ahead < step) playNow = false; // the scheduled copy plays it in a moment
     if (typeof pushUndo === 'function') pushUndo();
     samplerHits.push({ t: +t.toFixed(4), pad: i, v: 1 });
     if (typeof scheduleAllHits === 'function') scheduleAllHits();
@@ -314,7 +326,7 @@ function buildSamplerTab() {
         <button class="smp-btn" onclick="samplerReversePad(samplerSel)">⇆ REVERSE</button>
         <button class="smp-btn" onclick="samplerResetCrop(samplerSel)">FULL</button>
         <span style="margin-left:6px">SLICE →</span>${[2, 4, 8].map(n => `<button class="smp-btn" data-slice="${n}" onclick="samplerSliceToPads(samplerSel, ${n})">${n}</button>`).join('')}
-        <span style="margin-left:6px">SEND →</span>${TRACKS.map(t => `<button class="smp-btn" data-send="${t}" onclick="samplerSendToDrumPad(samplerSel, '${t}')">${t.toUpperCase()}</button>`).join('')}
+        <span style="margin-left:6px">SEND →</span>${TRACKS.map(t => `<button class="smp-btn" data-send="${t}" onclick="samplerSendToDrumPad(samplerSel, '${t}')">${t.toUpperCase()}</button>`).join('')}<span style="margin-left:6px">LOOP →</span>${[0, 1, 2, 3].map(n => `<button class="smp-btn" data-send-loop="${n}" title="Loop this pad on loop lane ${n + 1}" onclick="samplerSendToLoop(samplerSel, ${n})">L${n + 1}</button>`).join('')}
         <button class="smp-btn" style="margin-left:auto" onclick="samplerClearPad(samplerSel)">CLEAR PAD</button>
       </div>
     </div>
