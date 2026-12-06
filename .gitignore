@@ -8,5 +8,7 @@ __pycache__/
 .codegraph/
 .venv/
 repomix-output.xml
+
+/test-results/
 backend/api/generated/
 frontend/models/

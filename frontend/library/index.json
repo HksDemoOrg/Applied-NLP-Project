@@ -10,6 +10,7 @@
         "graduation"
       ],
       "bpm": 91.0,
+      "stems": ["drums", "bass", "vocals", "other", "full"],
       "path": "songs/good_morning/"
     },
     {
@@ -17,11 +18,10 @@
       "title": "Flashing Lights",
       "artist": "Kanye West",
       "aliases": [
-        "flashing lights",
-        "kanye",
-        "kanye west"
+        "flashing lights"
       ],
       "bpm": 64.0,
+      "stems": ["other"],
       "path": "songs/flashing_lights/"
     },
     {
@@ -36,6 +36,7 @@
         "creepin acapella"
       ],
       "bpm": 117.0,
+      "stems": ["vocals"],
       "path": "songs/creepin/"
     },
     {
@@ -43,11 +44,10 @@
       "title": "Thriller",
       "artist": "Michael Jackson",
       "aliases": [
-        "thriller",
-        "michael jackson",
-        "mj"
+        "thriller"
       ],
       "bpm": 117.0,
+      "stems": ["other"],
       "path": "songs/thriller/"
     },
     {
@@ -61,6 +61,7 @@
         "tame impala"
       ],
       "bpm": 117.0,
+      "stems": ["other"],
       "path": "songs/the_less_i_know_the_better/"
     },
     {
@@ -73,6 +74,7 @@
         "love lock down"
       ],
       "bpm": 117.0,
+      "stems": ["other"],
       "path": "songs/love_lockdown/"
     },
     {
@@ -85,6 +87,7 @@
         "cream"
       ],
       "bpm": 117.0,
+      "stems": ["full"],
       "path": "songs/sunshine_of_your_love/"
     },
     {
@@ -98,6 +101,7 @@
         "dont care about us"
       ],
       "bpm": 91.0,
+      "stems": ["vocals"],
       "path": "songs/they_dont_care_about_us/"
     }
   ]

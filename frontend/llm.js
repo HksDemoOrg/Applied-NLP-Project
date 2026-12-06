@@ -263,6 +263,20 @@ const FUNCTIONAL_KEYWORDS = [
   "clear",
   "reset",
   "bake",
+  // Project I/O + quantize vocabulary. These live in buildApi and (now) the
+  // STE prompt; without keywords here, "save my project" / "quantize the hats"
+  // fell through to the subjective default → the cascade, which can't do them.
+  "quantize",
+  "quantized",
+  "snap",
+  "save",
+  "export",
+  "project",
+  // Looper vocabulary (recordLoop/muteLoop/clearLoop in looper.js).
+  "loop",
+  "loops",
+  "looper",
+  "overdub",
 ];
 
 const SUBJECTIVE_KEYWORDS = [
@@ -533,6 +547,17 @@ MASTER BUS (effects on the whole kit sum — no channel argument):
   setMasterLimiter({ threshold })                                  // brickwall ceiling to prevent clipping; threshold in dB
   // "compress the master" / "glue the mix" / "tighten it" => setMasterCompressor(...).  "add a limiter" => setMasterLimiter(...).
 
+HIT QUANTIZE (snap recorded hits to the grid):
+  quantizeHits(channel, gridDiv, amount)  // snap one channel's hits to the nearest 1/gridDiv
+  quantizeAllHits(gridDiv, amount)        // same, all channels at once
+  // gridDiv is 4, 8, 16, or 32 (default 16). amount 0..1 (default 1 = full snap).
+  // "quantize the hats" => quantizeHits('hihat', 16, 1).  "tighten the timing" / "snap everything to the grid" => quantizeAllHits(16, 1).
+
+PROJECT I/O:
+  exportLoopWav()  // render the loop offline and download it as a .wav. "export the loop" / "download this as a wav" => exportLoopWav()
+  saveProject()    // serialize the project and download a .json. "save my project" / "save this" => saveProject()
+  loadProject()    // open a file picker to load a saved .json project. "load a project" / "open my project" => loadProject()
+
 LIVE PERFORMANCE FX (transient "wow" moves — call these DIRECTLY, do NOT use pluginSetParam):
   nudgeClip(channel, deltaSec)    // shift a loaded clip's timing earlier (negative) or later (positive). deltaSec at ref-120: 0.5 = one beat, 0.125 = one 16th. "nudge the synth later" => nudgeClip('snare', 0.125).  "move the bass clip back a beat" => nudgeClip('kick', -0.5).
   drop(anchorChannel?)            // build-and-drop: strip the mix to the anchor lane (default 'kick'), then slam every lane back in on the next downbeat. "do a drop" / "drop it" / "drop the beat" => drop().  "drop but keep the snare" => drop('snare').
@@ -541,6 +566,12 @@ LIVE PERFORMANCE FX (transient "wow" moves — call these DIRECTLY, do NOT use p
   setLoFi(channel, bits)          // bitcrush a channel (bits 1-16; lower = grittier; 0 = off). "bitcrush the clap" / "make the clap 8-bit" => setLoFi('clap', 6).  "take the lo-fi off the clap" => setLoFi('clap', 0).
   tapeStop(durationSec?)          // tape-stop the whole groove, then recover. "tape stop" / "stop the tape" => tapeStop().
   setPump(on, depth?)             // sidechain pump on the master bus (depth 0-1). "sidechain pump" / "pump it" => setPump(true, 0.6).  "stop the pump" => setPump(false).
+
+MIC LOOP TRACKS (4 free-running looper lanes below the drum rows — they record the USER'S MICROPHONE press-to-press and loop the take at exactly its recorded length; audio-in only, the playing mix is never captured; fully independent of the beat/transport):
+  recordLoop(n)          // start recording on loop track n (1-4) IMMEDIATELY. "record a loop" / "loop my voice on track 2" => recordLoop(2). Calling it again on the recording track closes the loop.
+  stopLoopRecording()    // close the current take — it starts looping right away at the recorded length. "stop the loop recording" / "close the loop" => stopLoopRecording()
+  muteLoop(n, on)        // silence loop track n but keep it running in place. "mute loop 1" => muteLoop(1, true).  "bring loop 1 back in" => muteLoop(1, false)
+  clearLoop(n)           // erase loop track n. "clear loop 3" / "delete that loop" => clearLoop(3)
 
 IMPORTANT: You do NOT know the exact parameter names for each plugin a priori.
 You must GUESS reasonable parameter names based on real-world knowledge of the named plugins
@@ -623,8 +654,9 @@ function librarySection() {
   let s = `
 
 SONG LIBRARY â€” compose from real songs:
-  useDrumsFrom(songId)               // load a song's full drum loop onto the kit; press play to hear it
+  useDrumsFrom(songId)               // load a song's full drum loop onto the kit; press play to hear it. ONLY for songs whose stems list includes 'drums'.
   loadSongStem(songId, stem, channel)// load ONE stem as a synced LOOP onto a pad (like useDrumsFrom, for non-drum parts). stem: 'other'(=synth/keys/melody/lead) | 'bass' | 'vocals' | 'drums' | 'full'(=the whole mixed song, all components together). channel is OPTIONAL - omit it and a free non-kick pad is auto-picked so the layer sits on top of the drums.
+  //   STEM AVAILABILITY: each song's stems:[...] below lists the ONLY stem files that exist for it (most songs ship just one). NEVER request a stem that is not in that song's list - pick the closest listed stem, or tell the user which stems that song actually has.
   //   "use the synth/melody from <song>" -> loadSongStem('<id>', 'other')   (synth lives in the 'other' stem)
   //   "play the full song from <song>" / "use the whole <song>" -> loadSongStem('<id>', 'full')
   //   "add the bass from <song>"         -> loadSongStem('<id>', 'bass')
@@ -644,7 +676,11 @@ SONG LIBRARY â€” compose from real songs:
         (x) =>
           `  - id:"${x.id}" title:"${x.title}" artist:"${x.artist}" aliases:[${(x.aliases || [])
             .map((a) => `"${a}"`)
-            .join(",")}] bpm:${x.bpm}`
+            .join(",")}] bpm:${x.bpm}${
+            Array.isArray(x.stems)
+              ? ` stems:[${x.stems.map((t) => `"${t}"`).join(",")}]`
+              : "" /* no manifest (old index.json) — advertise nothing rather than lie */
+          }`
       )
       .join("\n");
     s += `\n\nAVAILABLE SONGS (call with the id):\n${list}`;
@@ -921,20 +957,29 @@ async function processSubjectiveCmd(cmd) {
     trace.attempts.push(attemptRec);
 
     try {
-      const response = await fetch(geminiUrl(), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          system_instruction: { parts: [{ text: JARVIS_SYSTEM_PROMPT + librarySection() }] },
-          contents: history.map((m) => ({
-            role: m.role === "model" ? "model" : "user",
-            parts: [{ text: m.content }],
-          })),
-          generationConfig: { maxOutputTokens: 1000, temperature: 0.2 },
-        }),
-      });
-
-      const data = await response.json();
+      // Same per-request abort as the functional path — without it, a stalled
+      // connection on this (dormant, USE_LOCAL_BACKEND=false) path hangs forever.
+      let data;
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), GEMINI_FETCH_TIMEOUT);
+      try {
+        const response = await fetch(geminiUrl(), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            system_instruction: { parts: [{ text: JARVIS_SYSTEM_PROMPT + librarySection() }] },
+            contents: history.map((m) => ({
+              role: m.role === "model" ? "model" : "user",
+              parts: [{ text: m.content }],
+            })),
+            generationConfig: { maxOutputTokens: 1000, temperature: 0.2 },
+          }),
+          signal: controller.signal,
+        });
+        data = await response.json();
+      } finally {
+        clearTimeout(timer);
+      }
       document.getElementById("jarvis-thinking")?.remove();
 
       if (data.error) {

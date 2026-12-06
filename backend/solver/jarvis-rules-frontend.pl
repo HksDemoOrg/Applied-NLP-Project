@@ -153,9 +153,11 @@ rule(cleaner, reverb,     wet,      decrease,     0.15).
 rule(cleaner, reverb,     decay,    decrease,     0.5).
 rule(cleaner, compressor, ratio,    decrease,     1).
 
-% noisy — noise/saturation amounts tracked separately
-% (noise, saturation params exist in Jarvis types but are not
-%  EQ/compressor/reverb — solver emits setSaturation / setNoise calls)
+% noisy — noise/saturation exist in Jarvis types but have NO Tier-1 mapping:
+% server.py's PROLOG_TO_PLUGIN / NON_PLUGIN_EFFECTS never emit setSaturation /
+% setNoise, so a noise/saturation rule here would be silently dropped (same
+% root as the parked "distorted → empty Mods" item). Reverb carries the
+% audible texture change instead.
 % v0.9 demo: bumped reverb push so the texture change is clearly audible.
 rule(noisy, reverb, wet, increase, 0.3).
 

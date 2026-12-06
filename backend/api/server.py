@@ -353,17 +353,6 @@ VALID_EFFECT_PARAMS = {
     ('global',     'bpm'),
 }
 
-_RULE_RE = re.compile(
-    r'^rule\('
-    r'\w+,\s*'
-    r'(reverb|compressor|eq|channel|global),\s*'
-    r'(wet|decay|attack|release|ratio|threshold|highCut|lowShelf|midGain|midFreq|velocity|volume|swing|bpm),\s*'
-    r'(increase|decrease|set_absolute),\s*'
-    r'[+-]?\d+(?:\.\d+)?'
-    r'\)\.$'
-)
-
-
 _RULE_PARTS_RE = re.compile(
     r'^rule\(\s*([^,]+?)\s*,\s*([^,]+?)\s*,\s*([^,]+?)\s*,\s*([^,]+?)\s*,\s*([^)]+?)\s*\)\.?$'
 )

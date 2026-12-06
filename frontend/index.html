@@ -124,6 +124,27 @@
         <input type="range" id="volClapSlider" class="vol-slider" min="0" max="100" value="70" oninput="setVol('clap',this.value)">
         <span class="vol-val" id="volClap">70</span>
       </div>
+      <!-- v0.9.2: loop-lane channel faders (looper.js) -->
+      <div class="vol-row">
+        <span class="vol-label" style="color:#00D4FF">L1</span>
+        <input type="range" class="vol-slider" min="0" max="100" value="80" oninput="looperSetVol(0,this.value);document.getElementById('volLoop0').textContent=this.value">
+        <span class="vol-val" id="volLoop0">80</span>
+      </div>
+      <div class="vol-row">
+        <span class="vol-label" style="color:#00D4FF">L2</span>
+        <input type="range" class="vol-slider" min="0" max="100" value="80" oninput="looperSetVol(1,this.value);document.getElementById('volLoop1').textContent=this.value">
+        <span class="vol-val" id="volLoop1">80</span>
+      </div>
+      <div class="vol-row">
+        <span class="vol-label" style="color:#00D4FF">L3</span>
+        <input type="range" class="vol-slider" min="0" max="100" value="80" oninput="looperSetVol(2,this.value);document.getElementById('volLoop2').textContent=this.value">
+        <span class="vol-val" id="volLoop2">80</span>
+      </div>
+      <div class="vol-row">
+        <span class="vol-label" style="color:#00D4FF">L4</span>
+        <input type="range" class="vol-slider" min="0" max="100" value="80" oninput="looperSetVol(3,this.value);document.getElementById('volLoop3').textContent=this.value">
+        <span class="vol-val" id="volLoop3">80</span>
+      </div>
     </div>
 
     <!-- v0.8.18: Align loaded clips — nudge a clip earlier/later in the loop so
@@ -250,7 +271,7 @@
           <div class="voice-input-row">
             <div class="voice-orb" id="voiceOrb" onclick="toggleVoice()">🎤</div>
             <input class="voice-text-input" id="voiceInput"
-                   placeholder="Type a command, e.g. &quot;generate a dark trap beat, 140 bpm&quot;, or click 🎤..."
+                   placeholder="Type a command or click 🎤 for voice..."
                    onkeydown="if(event.key==='Enter') sendCmd()">
             <button class="send-btn" onclick="sendCmd()">↑</button>
           </div>
@@ -322,26 +343,25 @@
 <!--
   Script load order matters — these are classic <script> tags (not modules),
   so everything shares the global scope. Load dependencies first.
+  This list mirrors the actual tag order below — keep them in sync.
 
   state.js         → globals, constants, projectState
-  config.js        → API key management
+  config.js        → API key management + model/backend URL constants
   plugin-memory.js → depends on state, UI stubs
   plugins.js       → depends on state, plugin-memory
   audio.js         → depends on state, plugins (via toneNodes reference)
   samples.js       → depends on state, audio
+  history.js       → depends on state, plugins (toneNodes/plugins refs)
   api.js           → depends on state, audio, plugins, history (executeCode batches)
   transport.js     → depends on state, audio, api, samples, history (pushUndo)
   sequencer.js     → depends on state, audio, transport, history
   ui.js            → depends on state, plugin-memory
   live-code.js     → depends on api (executeCode)
   llm.js           → depends on api, ui, plugin-memory, config, sequencer, history
-  history.js       → depends on state, plugins (toneNodes/plugins refs)
-  generate.js      → depends on config (LOGIC_LM_URL), samples, transport, library (_fetchAudioBuffer)
-  editor.js        → waveform editor + zoom; wraps renderAllMarkers/buildTimeline (transport) and _captureState/_applyState (history)
-  sampler.js       → 8-pad sampler in a bottom tab; wraps scheduleAllHits/stopPlayback/clearSession (transport); uses editor menu
-  kit.js           → drum loop → kick/snare/hat/clap one-shots + groove (sampler); "snare like <song>" (library)
-  drumsep.js       → neural drum separation (onnxruntime-web, lazy-loaded) → kick/snare/hat/tom kit; falls back to kit.js
-  kitmatch.js      → index your kits folder (IndexedDB) + "find a snare like this" by nearest sound-vector search; needs drumsep.js (dsFFT), sampler.js
+  export.js        → offline WAV render — depends on state, audio, transport
+  project.js       → save/load JSON — depends on history (_applyState)
+  library.js       → song library — depends on samples, transport, history
+  looper.js        → mic loop lanes under the drum rows — depends on audio (masterBusIn); buildTimeline (transport.js) calls buildLooperLanes
   main.js          → init — must be last
 -->
 <script src="state.js"></script>
@@ -366,6 +386,7 @@
 <script src="kit.js"></script>
 <script src="drumsep.js"></script>
 <script src="kitmatch.js"></script>
+<script src="looper.js"></script>
 <script src="main.js"></script>
 </body>
 </html>

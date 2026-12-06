@@ -117,6 +117,11 @@ def detect_tempo_and_beats(audio_path: Path):
     # librosa 0.10+ returns tempo as an ndarray (1-element), not a scalar.
     # float() on a non-0-d array raises, so coerce via the first element.
     tempo = float(tempo) if np.ndim(tempo) == 0 else float(np.asarray(tempo).flat[0])
+    # Guard: silent/degenerate input can yield tempo 0/NaN, which would
+    # ZeroDivision downstream (bar_dur = 4*60/bpm in pick_loop_window).
+    if not np.isfinite(tempo) or tempo <= 0:
+        raise SystemExit(f"[tempo] beat tracker returned {tempo!r} — "
+                         "can't derive bar length. Trim silence or check the input file.")
     return tempo, beat_times
 
 
