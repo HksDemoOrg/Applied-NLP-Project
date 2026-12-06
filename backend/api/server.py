@@ -41,6 +41,11 @@ def _error_kind(e):
 app = Flask(__name__)
 CORS(app)
 
+# fal.ai text-to-beat generation (POST /generate, GET /generated/<file>).
+# Key comes from FAL_KEY in .env; see fal_generate.py.
+from fal_generate import bp as fal_generate_bp
+app.register_blueprint(fal_generate_bp)
+
 # ─── Prolog solver ─────────────────────────────────────────────────────────
 
 # Demo server uses the frontend fork of the rules; jarvis-rules.pl is kept
@@ -347,17 +352,6 @@ VALID_EFFECT_PARAMS = {
     ('channel',    'swing'),
     ('global',     'bpm'),
 }
-
-_RULE_RE = re.compile(
-    r'^rule\('
-    r'\w+,\s*'
-    r'(reverb|compressor|eq|channel|global),\s*'
-    r'(wet|decay|attack|release|ratio|threshold|highCut|lowShelf|midGain|midFreq|velocity|volume|swing|bpm),\s*'
-    r'(increase|decrease|set_absolute),\s*'
-    r'[+-]?\d+(?:\.\d+)?'
-    r'\)\.$'
-)
-
 
 _RULE_PARTS_RE = re.compile(
     r'^rule\(\s*([^,]+?)\s*,\s*([^,]+?)\s*,\s*([^,]+?)\s*,\s*([^,]+?)\s*,\s*([^)]+?)\s*\)\.?$'
@@ -739,6 +733,7 @@ if __name__ == '__main__':
     print("  POST http://localhost:5000/command")
     print("  POST http://localhost:5000/command-baseline")
     print("  GET  http://localhost:5000/health")
+    print("  POST http://localhost:5000/generate   (fal.ai beat, FAL_KEY " + ("set" if os.environ.get('FAL_KEY') else "NOT set -> cache only") + ")")
     # use_reloader=False: keep debug error pages but stop Werkzeug's reloader
     # from forking a second process. The reloader was the source of the
     # recurring "N stale server.py procs" clutter (and the wrong-server-answers

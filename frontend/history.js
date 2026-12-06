@@ -241,6 +241,17 @@ function startBatch() {
   _batchDepth++;
 }
 
+// A failed batch (an LLM plan whose 2nd call throws, say) must not leave
+// half-applied edits behind: put everything back as it was at startBatch and
+// drop that snapshot, so the failed run leaves no undo step either. Only the
+// outermost batch rolls back; call it before endBatch().
+function rollbackBatch() {
+  if (_batchDepth !== 1 || _undoStack.length === 0) return false;
+  _applyState(_undoStack.pop());
+  _updateUndoButtons();
+  return true;
+}
+
 function endBatch() {
   _batchDepth = Math.max(0, _batchDepth - 1);
   if (_batchDepth === 0) _updateUndoButtons();

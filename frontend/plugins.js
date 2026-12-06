@@ -189,14 +189,6 @@ class AbletonEQ8 extends PluginStub {
   }
 }
 
-// Map from user-facing plugin type → real plugin class name
-const PLUGIN_TYPE_TO_NAME = {
-  reverb: 'ValhallaRoom',
-  compressor: 'FabFilter Pro-C',
-  saturation: 'Decapitator',
-  eq: 'Ableton EQ Eight',
-};
-
 // Plugin instances per channel (initialized in initSynths)
 const plugins = {};
 

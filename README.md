@@ -113,6 +113,16 @@ cd frontend && python -m http.server 8000   # open http://localhost:8000/index.h
 
 Tests (plain Node, no runner): `node frontend/tests/<file>.js`.
 
+From the repository root, run the browser regression test with Python 3 and Node 22 or newer:
+
+```bash
+npm ci
+npx playwright install chromium
+npm run test:browser
+```
+
+Playwright starts the static frontend, serves the pinned Tone.js dependency locally, and supplies two mock model replies. The test checks the retry feedback and resulting kick and snare settings without a Gemini key. GitHub Actions runs it on pushes and pull requests.
+
 ---
 
 ## Datasets
