@@ -585,14 +585,25 @@ function executeCode(codeString) {
   // setX/pluginSetParam/addHit/etc. calls the code contains. startBatch
   // captures one snapshot at entry; nested pushUndo() calls no-op while
   // inside the batch.
+  //
+  // A run is all-or-nothing: if any call throws, rollbackBatch() restores
+  // the state from before the run (STE retries then start from a clean
+  // state). Code that doesn't parse never runs, so it needs no rollback.
+  const api = buildApi();
+  let fn;
+  try {
+    fn = new Function(...Object.keys(api), codeString);
+  } catch (err) {
+    codeLog('err', `// Error: ${err.message}`);
+    return { ok: false, error: err.message };
+  }
   if (typeof startBatch === 'function') startBatch();
   try {
-    const api = buildApi();
-    const fn = new Function(...Object.keys(api), codeString);
     fn(...Object.values(api));
     return { ok: true };
   } catch(err) {
-    codeLog('err', `// Error: ${err.message}`);
+    const rolledBack = typeof rollbackBatch === 'function' && rollbackBatch();
+    codeLog('err', `// Error: ${err.message}${rolledBack ? ' (earlier edits in this run undone)' : ''}`);
     return { ok: false, error: err.message };
   } finally {
     if (typeof endBatch === 'function') endBatch();
