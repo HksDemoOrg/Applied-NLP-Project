@@ -341,7 +341,7 @@
   sampler.js       → 8-pad sampler in a bottom tab; wraps scheduleAllHits/stopPlayback/clearSession (transport); uses editor menu
   kit.js           → drum loop → kick/snare/hat/clap one-shots + groove (sampler); "snare like <song>" (library)
   drumsep.js       → neural drum separation (onnxruntime-web, lazy-loaded) → kick/snare/hat/tom kit; falls back to kit.js
-  kitmatch.js      → index your kits folder (IndexedDB) + "find a snare like this" by sound-vector cosine search; needs drumsep.js (dsFFT), sampler.js
+  kitmatch.js      → index your kits folder (IndexedDB) + "find a snare like this" by nearest sound-vector search; needs drumsep.js (dsFFT), sampler.js
   main.js          → init — must be last
 -->
 <script src="state.js"></script>
