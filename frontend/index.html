@@ -124,6 +124,27 @@
         <input type="range" id="volClapSlider" class="vol-slider" min="0" max="100" value="70" oninput="setVol('clap',this.value)">
         <span class="vol-val" id="volClap">70</span>
       </div>
+      <!-- v0.9.2: loop-lane channel faders (looper.js) -->
+      <div class="vol-row">
+        <span class="vol-label" style="color:#00D4FF">L1</span>
+        <input type="range" class="vol-slider" min="0" max="100" value="80" oninput="looperSetVol(0,this.value);document.getElementById('volLoop0').textContent=this.value">
+        <span class="vol-val" id="volLoop0">80</span>
+      </div>
+      <div class="vol-row">
+        <span class="vol-label" style="color:#00D4FF">L2</span>
+        <input type="range" class="vol-slider" min="0" max="100" value="80" oninput="looperSetVol(1,this.value);document.getElementById('volLoop1').textContent=this.value">
+        <span class="vol-val" id="volLoop1">80</span>
+      </div>
+      <div class="vol-row">
+        <span class="vol-label" style="color:#00D4FF">L3</span>
+        <input type="range" class="vol-slider" min="0" max="100" value="80" oninput="looperSetVol(2,this.value);document.getElementById('volLoop2').textContent=this.value">
+        <span class="vol-val" id="volLoop2">80</span>
+      </div>
+      <div class="vol-row">
+        <span class="vol-label" style="color:#00D4FF">L4</span>
+        <input type="range" class="vol-slider" min="0" max="100" value="80" oninput="looperSetVol(3,this.value);document.getElementById('volLoop3').textContent=this.value">
+        <span class="vol-val" id="volLoop3">80</span>
+      </div>
     </div>
 
     <!-- v0.8.18: Align loaded clips — nudge a clip earlier/later in the loop so
@@ -322,20 +343,25 @@
 <!--
   Script load order matters — these are classic <script> tags (not modules),
   so everything shares the global scope. Load dependencies first.
+  This list mirrors the actual tag order below — keep them in sync.
 
   state.js         → globals, constants, projectState
-  config.js        → API key management
+  config.js        → API key management + model/backend URL constants
   plugin-memory.js → depends on state, UI stubs
   plugins.js       → depends on state, plugin-memory
   audio.js         → depends on state, plugins (via toneNodes reference)
   samples.js       → depends on state, audio
+  history.js       → depends on state, plugins (toneNodes/plugins refs)
   api.js           → depends on state, audio, plugins, history (executeCode batches)
   transport.js     → depends on state, audio, api, samples, history (pushUndo)
   sequencer.js     → depends on state, audio, transport, history
   ui.js            → depends on state, plugin-memory
   live-code.js     → depends on api (executeCode)
   llm.js           → depends on api, ui, plugin-memory, config, sequencer, history
-  history.js       → depends on state, plugins (toneNodes/plugins refs)
+  export.js        → offline WAV render — depends on state, audio, transport
+  project.js       → save/load JSON — depends on history (_applyState)
+  library.js       → song library — depends on samples, transport, history
+  looper.js        → mic loop lanes under the drum rows — depends on audio (masterBusIn); buildTimeline (transport.js) calls buildLooperLanes
   main.js          → init — must be last
 -->
 <script src="state.js"></script>
@@ -354,6 +380,13 @@
 <script src="export.js"></script>
 <script src="project.js"></script>
 <script src="library.js"></script>
+<script src="generate.js"></script>
+<script src="editor.js"></script>
+<script src="sampler.js"></script>
+<script src="kit.js"></script>
+<script src="drumsep.js"></script>
+<script src="kitmatch.js"></script>
+<script src="looper.js"></script>
 <script src="main.js"></script>
 </body>
 </html>

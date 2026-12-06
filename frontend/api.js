@@ -291,6 +291,12 @@ function buildApi() {
     setLoFi: (ch, bits) => { setLoFi(ch, bits); emitCode(`setLoFi('${ch}', ${bits === false ? 'false' : (bits || 4)})`); codeLog('ok', `// setLoFi('${ch}', ${bits === false ? 'false' : (bits || 4)}) ✓`); },
     tapeStop: (dur)     => { tapeStop(dur);     emitCode(`tapeStop(${dur || 0.8})`); codeLog('ok', `// tapeStop(${dur || 0.8}) ✓`); },
     setPump: (on, dep)  => { setPump(on, dep);  emitCode(`setPump(${on === false ? 'false' : 'true'}${dep != null ? `, ${dep}` : ''})`); codeLog('ok', `// setPump(${on === false ? 'false' : 'true'}) ✓`); },
+    // v0.9.1: mic loop lanes (looper.js) — record audio-in press-to-press,
+    // loop free-running (independent of the beat).
+    recordLoop:        (n)     => { recordLoop(n);       codeLog('ok', `// recordLoop(${n}) ✓ (recording — call again to close the loop)`); },
+    stopLoopRecording: ()      => { stopLoopRecording(); codeLog('ok', `// stopLoopRecording() ✓ (take loops at its recorded length)`); },
+    muteLoop:          (n, on) => { muteLoop(n, on);     codeLog('ok', `// muteLoop(${n}, ${on === false ? 'false' : 'true'}) ✓`); },
+    clearLoop:         (n)     => { clearLoop(n);        codeLog('ok', `// clearLoop(${n}) ✓`); },
     log: (msg) => codeLog('info', `// ${msg}`),
   };
 }
@@ -538,10 +544,23 @@ function setPump(on, depth) {
   }
   const d = clamp(Number(depth) || 0.6, 0.1, 0.95);
   if (!_pumpGain) {
-    _pumpGain = new Tone.Gain(1);
-    try { masterLimiter.disconnect(); } catch (e) {}
-    masterLimiter.connect(_pumpGain);
-    _pumpGain.toDestination();
+    // Guarded as a unit: once masterLimiter.disconnect() has run, a throw from
+    // connect()/toDestination() would otherwise strand the master bus off
+    // Destination (total silence) with _pumpGain set, so a retry would skip
+    // this block and never rewire. On any failure, restore the direct output.
+    try {
+      _pumpGain = new Tone.Gain(1);
+      try { masterLimiter.disconnect(); } catch (e) {}
+      masterLimiter.connect(_pumpGain);
+      _pumpGain.toDestination();
+    } catch (e) {
+      try { if (_pumpGain) _pumpGain.dispose(); } catch (e2) {}
+      _pumpGain = null;
+      try { masterLimiter.disconnect(); } catch (e2) {}
+      try { masterLimiter.toDestination(); } catch (e2) {}
+      addLog('JARVIS', 'Sidechain pump failed to wire — master output restored.', null);
+      return false;
+    }
   }
   if (!_pumpLfo) {
     _pumpLfo = new Tone.LFO({ frequency: Math.max(0.1, bpm / 60), min: 1 - d, max: 1, type: 'sawtooth' });
@@ -555,6 +574,13 @@ function setPump(on, depth) {
 }
 
 function executeCode(codeString) {
+  // NOT an isolation sandbox — and deliberately so. new Function only shadows
+  // the api's names; the body can still reach every browser global. That
+  // global reach is load-bearing: emitted/editor code legitimately calls
+  // functions that aren't in buildApi (library loaders, transport controls).
+  // Threat model is a single-user local app running code from the user's own
+  // editor or our own LLM prompt — don't "harden" this without a design pass.
+  //
   // v0.8.9 undo: one RUN press = one undo step regardless of how many
   // setX/pluginSetParam/addHit/etc. calls the code contains. startBatch
   // captures one snapshot at entry; nested pushUndo() calls no-op while

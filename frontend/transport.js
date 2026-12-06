@@ -537,6 +537,9 @@ function stopPlayback() {
     });
   }
 
+  // (v0.9.1: loop lanes deliberately keep playing through ▶/⏸ — they're
+  // free-running and independent of the beat. Only ⏹ CLEAR wipes them.)
+
   isPlaying = false;
   document.getElementById('playBtn').textContent = '▶';
   document.getElementById('playBtn').classList.remove('active');
@@ -569,6 +572,9 @@ function clearSession() {
   Tone.Transport.cancel();
   Tone.Transport.loop = false;
   scheduledHitIds = [];
+
+  // v0.9.1: CLEAR means the whole session — wipe the mic loop tracks too.
+  if (typeof looperOnClearSession === 'function') looperOnClearSession();
 
   document.getElementById('recordBtn').classList.remove('recording');
   document.getElementById('recordLabel').textContent = 'BEATBOX';
@@ -691,6 +697,11 @@ function buildTimeline() {
       addHit(type, t);
     });
   });
+
+  // v0.9.1: the four free-running mic loop lanes live under the drum rows.
+  // buildTimeline wipes tracksContainer, so re-create them on every rebuild
+  // (existing takes re-render into the fresh DOM).
+  if (typeof buildLooperLanes === 'function') buildLooperLanes();
 }
 
 function renderHitMarker(type, t, v) {
@@ -1011,7 +1022,10 @@ function startPlayhead(loopLen, mode) {
     const line = document.getElementById('playheadLine');
     if (line) {
       const container = document.getElementById('tracksContainer');
-      const clipsWidth = container.offsetWidth - 140;
+      // v0.10: lanes can be zoomed wider than the container (editor.js), so
+      // measure a lane row rather than the container.
+      const row0 = container.querySelector('.track-row');
+      const clipsWidth = (row0 ? row0.offsetWidth : container.offsetWidth) - 140;
       const pixelPos = 140 + (pct * clipsWidth);
       line.style.left = pixelPos + 'px';
     }

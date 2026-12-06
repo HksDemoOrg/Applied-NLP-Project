@@ -7,9 +7,8 @@
 //
 // Public surface
 //   loadLibraryIndex()                       — called once from main.js init
-//   libraryCatalog()                         — array of {id, title, artist, aliases, bpm}
+//   libraryCatalog()                         — array of {id, title, artist, aliases, bpm, stems}
 //   libraryFindSong(idOrAlias)               — returns the song record or null
-//   loadSongDrumPattern(songId, options?)    — replaces hitLog + loads per-pad samples
 //   loadSongStem(songId, stemType, channel?) — loads one stem as a synced loop onto a pad (channel auto-picks)
 //   matchTempo()                             — setBpm to the last-referenced song's BPM
 //
@@ -22,8 +21,9 @@
 //   - currentSong holds the most-recently-referenced record so follow-up
 //     voice commands like "match the tempo" and "pitch it up" have a
 //     referent for "it" / "that song".
-//   - loadSongDrumPattern reuses loadSampleFromBuffer (samples.js) and
-//     setBpm/pushUndo (transport.js/history.js) — no new audio plumbing.
+//   - index.json's per-song `stems` array is the availability manifest —
+//     most songs ship ONE stem. Loaders check it BEFORE pushUndo so a
+//     request for a missing stem fails clean (no 404, no undo pollution).
 // ─────────────────────────────────────────────
 
 let libraryIndex = null;
@@ -52,6 +52,7 @@ function libraryCatalog() {
     artist: s.artist,
     aliases: s.aliases || [],
     bpm: s.bpm,
+    stems: s.stems || null, // null = manifest absent (old index.json), not "no stems"
   }));
 }
 
@@ -132,77 +133,14 @@ async function _fetchAudioBuffer(url) {
   return await Tone.context.decodeAudioData(arr);
 }
 
-// Load the full drum pattern from a song into hitLog + (by default) load
-// per-pad sample slices so the kit sounds like that song's kit.
-//
-// options.merge:      true → add to hitLog, false (default) → replace
-// options.channels:   ['kick','snare',...] → only these (default: all 4)
-// options.loadSamples: false → keep current samples; default true loads them
-// options.matchBpm:    false → keep current BPM; default true sets to song's BPM
-async function loadSongDrumPattern(songId, options = {}) {
-  const song = libraryFindSong(songId);
-  if (!song) {
-    addLog('JARVIS', `No song in library: "${songId}"`, null);
-    return false;
-  }
-
-  // One snapshot per "use the drums from X" — undoable as a whole.
-  if (typeof pushUndo === 'function') pushUndo();
-
-  const base = `library/${song.path || `songs/${song.id}/`}`;
-  try {
-    const pr = await fetch(base + 'pattern.json');
-    if (!pr.ok) throw new Error(`pattern.json: HTTP ${pr.status}`);
-    const pattern = await pr.json();
-
-    const merge = !!options.merge;
-    const wanted = Array.isArray(options.channels) ? options.channels : TRACKS;
-    const matchBpm = options.matchBpm !== false;
-    const loadSamples = options.loadSamples !== false;
-
-    if (!merge) wanted.forEach(t => { if (hitLog[t]) hitLog[t].length = 0; });
-    wanted.forEach(t => {
-      if (!hitLog[t]) return;
-      (pattern.hitLog[t] || []).forEach(h => hitLog[t].push(makeHit(h.t, h.v)));
-      hitLog[t].sort((a, b) => hitT(a) - hitT(b));
-    });
-
-    if (matchBpm && typeof pattern.bpm === 'number') {
-      setBpm(Math.round(pattern.bpm));
-    }
-
-    if (loadSamples) {
-      // Fire all sample fetches in parallel; tolerate per-channel misses
-      // (not every song has all four). loadSampleFromBuffer handles the
-      // Tone.Player wiring + UI badge update.
-      await Promise.all(wanted.map(async ch => {
-        try {
-          const buf = await _fetchAudioBuffer(`${base}${ch}_sample.mp3`);
-          loadSampleFromBuffer(ch, buf, `${song.title} — ${ch}`);
-        } catch (e) {
-          // Missing sample for this channel — leave it as synth/previous sample
-        }
-      }));
-    }
-
-    wanted.forEach(t => { if (typeof renderAllMarkers === 'function') renderAllMarkers(t); });
-    if (typeof isPlaying !== 'undefined' && isPlaying &&
-        typeof scheduleAllHits === 'function') {
-      scheduleAllHits();
-    }
-
-    currentSong = song;
-    const hitCount = wanted.reduce((a, t) => a + ((hitLog[t] || []).length), 0);
-    addLog('JARVIS',
-      `Loaded ${hitCount} hits from "${song.title}" — ${song.artist} (${Math.round(song.bpm)} BPM).`,
-      null);
-    emitCode(`loadSongDrumPattern('${song.id}'${options.channels ? `, {channels: ${JSON.stringify(options.channels)}}` : ''})`);
-    showToast(`← ${song.title}`);
-    return true;
-  } catch (e) {
-    addLog('JARVIS', `Could not load "${song.title}": ${e.message}`, null);
-    return false;
-  }
+// Availability pre-check against the song's stems manifest. Runs BEFORE
+// pushUndo in the loaders so asking for a stem the song doesn't have fails
+// clean: no 404 round-trip, no orphan undo snapshot. A song without a
+// manifest (stems == null) is given the benefit of the doubt — the fetch's
+// own error path still catches a real miss.
+function _hasStem(song, stem) {
+  if (!Array.isArray(song.stems)) return true;
+  return song.stems.includes(stem);
 }
 
 // What the user/LLM might call a stem -> the actual Demucs stem file.
@@ -240,6 +178,12 @@ async function loadSongStem(songId, stemType, channel) {
   const VALID_STEMS = ['drums', 'bass', 'other', 'vocals', 'full'];
   if (!VALID_STEMS.includes(stem)) {
     addLog('JARVIS', `Unknown stem: ${stemType}. Try: synth, bass, vocals, drums.`, null);
+    return false;
+  }
+  if (!_hasStem(song, stem)) {
+    addLog('JARVIS',
+      `"${song.title}" doesn't have a ${stem} stem — it has: ${song.stems.join(', ')}.`,
+      null);
     return false;
   }
 
@@ -285,8 +229,8 @@ async function loadSongStem(songId, stemType, channel) {
 const DRUM_LOOP_PAD = 'kick';
 
 // DEMO PATH for "use the drums from X": load the song's full drum stem as a
-// single looping clip, NOT the transcribed per-pad pattern (loadSongDrumPattern).
-// No per-pad samples, no transcription — just the real drum recording, looped.
+// single looping clip. No per-pad samples, no transcription — just the real
+// drum recording, looped.
 //
 // Mechanism (reuses existing transport machinery, zero new audio plumbing):
 //   - load drums.mp3 as a normal sample on DRUM_LOOP_PAD
@@ -300,6 +244,12 @@ const DRUM_LOOP_PAD = 'kick';
 async function loadSongDrumLoop(songId) {
   const song = libraryFindSong(songId);
   if (!song) { addLog('JARVIS', `No song in library: "${songId}"`, null); return false; }
+  if (!_hasStem(song, 'drums')) {
+    addLog('JARVIS',
+      `"${song.title}" doesn't have a drums stem — it has: ${song.stems.join(', ')}.`,
+      null);
+    return false;
+  }
 
   if (typeof pushUndo === 'function') pushUndo();
 

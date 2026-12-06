@@ -10,3 +10,4 @@ __pycache__/
 repomix-output.xml
 
 /test-results/
+backend/api/generated/

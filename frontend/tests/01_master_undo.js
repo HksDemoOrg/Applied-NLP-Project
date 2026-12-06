@@ -118,7 +118,10 @@ assert(masterLimiter.threshold.value === -7,     `partial snap: lim untouched wh
 // Reset
 masterCompressor.threshold.value = -8;
 masterLimiter.threshold.value    = -1;
-ctx._undoStack = []; ctx._redoStack = [];
+// history.js declares the stacks with top-level `let`, which a vm context does
+// NOT expose as globalThis properties — `ctx._undoStack = []` would write a
+// shadowed global and leave the real stacks untouched. Mutate them in-context.
+vm.runInContext('_undoStack.length = 0; _redoStack.length = 0;', ctx);
 
 ctx.pushUndo();                        // snapshot 1: comp=-8
 masterCompressor.threshold.value = -16;

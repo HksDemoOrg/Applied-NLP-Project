@@ -53,3 +53,96 @@ run the commands by hand instead:
     cd C:\Users\AJ\Applied-NLP-Project\frontend
     python -m http.server 8000
 ====================================================================
+
+====================================================================
+AI BEAT GENERATION (fal.ai) - "generate a dark trap beat, 140 bpm"
+====================================================================
+SETUP (once): open  backend\api\.env  in Notepad and add a line:
+    FAL_KEY=your-fal-key-here
+  Save, then restart START-BACKEND.bat. Its window should print
+  "POST http://localhost:5000/generate   (fal.ai beat, FAL_KEY set)".
+  (.env is gitignored - the key stays on this laptop.)
+
+USE: type in the command box (or say it):
+    generate a dark trap beat, punchy 808s, 140 bpm
+  Also works: "make me a lofi beat", "create a house groove", "/gen ...".
+  (Say "generate ... loop" for loops; "make a loop" stays with the mic looper.)
+  The beat loads on the KICK pad as an 8-bar loop and starts playing.
+  Then the normal commands work on it: "make it punchier", "drop", ...
+
+WIFI-PROOF: every successful generation is saved in backend\api\generated\.
+  If fal fails (no wifi, timeout, credits), the backend plays the saved clip
+  that best matches the prompt instead. REHEARSE EACH DEMO PROMPT ONCE on
+  good wifi so the cache has them. To force cache-only (no network at all),
+  add  JARVIS_GEN_OFFLINE=1  to .env and restart the backend.
+
+STEMS: after a beat is generated, say  "split it into stems".
+  fal Demucs splits it: KICK pad = drums, SNARE pad = bass, HIHAT pad = melody.
+  Then "mute the bass", "make the drums punchier", "add reverb to the melody"
+  work per instrument (Jarvis maps drums/bass/melody to the pads).
+  About $0.01 per split. Stems are cached too, so rehearse the split once.
+
+EDIT WITH THE MOUSE (no network needed):
+  SELECT  drag across a waveform, or across the numbered bar ruler above the
+          lanes. Snaps to the grid in the toolbar (1/16 etc.); hold Shift for
+          free. Double-click a waveform = select the whole clip.
+  MOVE    drag the highlighted selection to a new spot (audio in between
+          slides over, nothing is lost), onto another lane (pastes it there),
+          or onto a SAMPLER pad (loads it into the pad).
+  MENU    right-click a waveform: Reverse, Silence, Cut, Copy, Paste,
+          Duplicate, To sampler 1-8, Chop 2/4/8/16, Shuffle, Restore original.
+          After Chop, click a slice to select it, then drag it.
+  KEYS    Delete = silence, Ctrl+C / X / V, Esc = clear, Ctrl+Z / Ctrl+Y undo
+          and redo EVERY edit (and sampler loads / hits).
+  ZOOM    toolbar ZOOM - / + (or the - and + keys, or Ctrl+scroll on the
+          lanes); the "↕" button makes lanes (and waveforms) taller.
+  Typed commands still work too: "chop the drums into 8", "swap slice 1 and 8".
+
+SAMPLER (bottom tab "▣ Sampler", next to Voice Log): 8 pads on keys
+  Z X C V B N M ,   Click a pad to play + select it, then set PITCH, VOLUME,
+  ATTACK, RELEASE, FILTER on the right. Drag on the pad's waveform to CROP
+  (double-click = full). SLICE → 2/4/8 spreads it over the next pads.
+  SEND → KICK/SNARE/HIHAT/CLAP puts it on that drum pad as a one-shot, so you
+  program it like the other pads (click the lane, sequencer, beatbox).
+  Load pads: drag a waveform selection (the tab opens while you drag), right-
+  click a waveform -> "To sampler", or drop an audio file on a pad.
+  Arm REC, press play, and play pads: hits snap to the grid and loop in the
+  SAMPLER lane under the drums. Click a hit in that lane to delete it.
+  NOTE: the command box lives in the Voice Log tab - click back to it to type.
+
+DRUM KIT SPLIT: right-click the drums waveform -> "Split drums into kit", or
+  type "split the drums into a kit". Pads 1-4 get kick / snare / hat / clap
+  one-shots and the groove lands in the SAMPLER lane (mute the drums lane to
+  hear the kit replay it). Browser-only frequency-band method (same as
+  prepare_song.py): fast, works offline, rough on busy mixes.
+
+AI DRUM SEPARATION: right-click the drums waveform -> "Split drums with AI
+  separation", or type "split the drums with ai". A trained model (Timbrica
+  drum separator, runs IN the browser via onnxruntime-web) splits the loop
+  into kick / snare / toms; hats + cymbals are what is left. Pads 1-4 get
+  one-shots cut from the clean stems, pads 5-8 the isolated stem loops
+  (press B / N / M to hear each part alone), groove in the SAMPLER lane.
+  FIRST RUN downloads ~80 MB (3 models ~60 MB + runtime) - do it once on
+  good wifi before the talk; the models are then kept in the browser cache. No network -> it says so and uses
+  the quick band split instead. Model licence: non-commercial (CC BY-NC-SA).
+  Offline copy: put drums-kick-fp16.onnx, drums-snare-r2-fp16.onnx,
+  drums-toms-fp16.onnx in frontend/models/drumsep/ (gitignored).
+
+YOUR KITS: SAMPLER tab -> "📁 MY KITS" -> pick your drum kits folder (one-
+  shots up to 3 MB; drum type comes from file/folder names like Kicks/,
+  SD_01, hat). Indexed once, kept in this browser (IndexedDB), nothing is
+  uploaded. Then select any pad -> "≈ FIND SIMILAR" (or type "find a snare
+  like this in my kits"): the closest sound of the same type goes on a free
+  pad and the top 5 show as buttons (click = swap it in, Ctrl+Z = back).
+  Matching = 49-number sound fingerprint + nearest-vector search (what
+  pgvector does; the store moves to pgvector later). Hum/text queries need a
+  learned embedding (CLAP) - not built yet.
+
+SOUND-ALIKE: "give me a snare like the snare from good morning" puts that
+  song's snare one-shot on a free sampler pad -> SEND it to SNARE. If your
+  kits are indexed, the closest snare FROM YOUR KITS lands on the next pad.
+  Only Good Morning has prepared one-shots right now.
+
+COST: default model Stable Audio 2.5 = about $0.20 per generation.
+  Cheaper option: FAL_MODEL=fal-ai/stable-audio-3/small/music/text-to-audio
+  (about $0.02). Check: http://127.0.0.1:5000/generate/status

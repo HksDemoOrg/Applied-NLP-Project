@@ -59,13 +59,22 @@ document.addEventListener('keydown', e => {
     case '3': setFocus('hihat');  break;
     case '4': setFocus('clap');   break;
     case '0': setFocus('all');    break;
+    // v0.9.1: loop tracks — 5/6/7/8 toggle record on looper lanes 1-4 (arm →
+    // the take starts on the next downbeat; press again to close it). One
+    // press per action (key-repeat ignored, matching 'd' and the nudge keys).
+    case '5': case '6': case '7': case '8': {
+      if (e.repeat) break;
+      if (typeof looperToggleRecord === 'function') looperToggleRecord(Number(e.key) - 5);
+      break;
+    }
     case 'd': // v0.9: build-and-drop on the next downbeat (one-key live "drop")
       if (e.repeat) break; // hold = one drop, not a flood
       if (typeof drop === 'function') drop();
       break;
     // v0.8.18: nudge a loaded clip earlier '[' / later ']' to align it by ear.
     // Targets the focused channel; if none is focused, the first pad holding a
-    // loaded clip. Auto-repeats while held, so you can slide it into place.
+    // loaded clip. OS key-repeat is ignored (one press = one nudge) — tap
+    // repeatedly to slide it into place.
     case '[':
     case ']': {
       if (e.repeat) break; // ignore OS key-repeat: one press = one nudge (no undo/emit flood)
@@ -93,9 +102,6 @@ document.addEventListener('keyup', e => {
     case 'a': releaseHit('clap');  break;
   }
 });
-
-// Scrub stub — kept for backward compat with any old onclick=scrubPlayhead refs
-function scrubPlayhead(e) { /* no-op */ }
 
 // ─────────────────────────────────────────────
 // INIT

@@ -46,11 +46,6 @@ function hitT(h)        { return typeof h === 'number' ? h : h.t; }
 function hitV(h)        { return typeof h === 'number' ? 1 : (typeof h.v === 'number' ? h.v : 1); }
 function makeHit(t, v)  { return { t: t, v: (v == null ? 1 : clamp(v, 0, 1)) }; }
 
-// Which instruments to detect given focus mode
-function getActiveInstruments() {
-  return focusMode === 'all' ? TRACKS : [focusMode];
-}
-
 // ─────────────────────────────────────────────
 // Centralized project state (matches jarvis-types.ts)
 // ─────────────────────────────────────────────

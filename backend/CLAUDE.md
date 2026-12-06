@@ -21,7 +21,7 @@ strings the frontend `eval`s (`pluginSetParam(...)`, `setVol(...)`, etc.).
 1. **Tier 1** — known descriptor → permanent Prolog rules. `extract_descriptor()` matches
    `DESCRIPTOR_PATTERNS` (multi-word entries MUST precede their substrings) → `run_prolog_solver`.
 2. **Tier 2** — unknown descriptor → Gemini coins a snake_case atom + `rule/5` facts, validated
-   against `VALID_EFFECT_PARAMS` / `_RULE_RE`, asserted temporarily, then solved.
+   against `VALID_EFFECT_PARAMS` / `_RULE_PARTS_RE`, asserted temporarily, then solved.
 3. **Tier 3** — Gemini fallback emitting `pluginSetParam` directly. Also the retry path: a request
    carrying `execution_error` + `previous_calls` skips Tiers 1–2 and goes straight here.
 
